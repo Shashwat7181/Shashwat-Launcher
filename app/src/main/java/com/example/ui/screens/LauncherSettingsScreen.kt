@@ -80,6 +80,7 @@ import com.example.ui.components.CustomizationBarEditorDialog
 import com.example.ui.components.DefaultWallpaperCanvas
 import com.example.ui.components.FluentGlassSurface
 import com.example.ui.components.FluentPillShape
+import com.example.ui.components.IconPackPickerDialog
 import com.example.ui.components.IconShapeOption
 import com.example.ui.components.fluentIcon
 import com.example.ui.theme.FluentAccentColor
@@ -117,6 +118,16 @@ fun LauncherSettingsScreen(
   var showDockAppPicker by remember { mutableStateOf(false) }
   var showCustomizationBarEditor by remember { mutableStateOf(false) }
   var editingCustomizationSlot by remember { mutableStateOf<Int?>(null) }
+  var showIconPackPicker by remember { mutableStateOf(false) }
+  val activePackLabel =
+    remember(prefs.selectedIconPackPackage, state.installedIconPacks) {
+      val selectedPkg = prefs.selectedIconPackPackage
+      if (selectedPkg.isNullOrBlank()) {
+        "One UI 7 (Built-in)"
+      } else {
+        state.installedIconPacks.firstOrNull { it.packageName == selectedPkg }?.label ?: selectedPkg
+      }
+    }
 
   Box(modifier = modifier.fillMaxSize().statusBarsPadding()) {
     FluentGlassSurface(
@@ -458,8 +469,8 @@ fun LauncherSettingsScreen(
                         model =
                           ImageRequest.Builder(context)
                             .data(file)
-                            .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-                            .size(1280)
+                            .bitmapConfig(android.graphics.Bitmap.Config.ARGB_8888)
+                            .size(coil.size.Size.ORIGINAL)
                             .memoryCacheKey("preview_wp_${state.wallpaper.versionTimestamp}")
                             .build(),
                         contentDescription = "Wallpaper preview",
@@ -713,6 +724,24 @@ fun LauncherSettingsScreen(
                     }
                   }
                 }
+
+                item(key = "theme_icon_pack_shortcut") {
+                  FluentGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    alphaOverride = if (acrylic.isLight) 0.78f else 0.45f,
+                  ) {
+                    SettingsCategoryRow(
+                      icon = Icons.Rounded.Apps,
+                      title = "Icon Pack",
+                      subtitle = "$activePackLabel • One UI, OxygenOS & Pixel packs",
+                      testTag = "settings_theme_icon_pack",
+                      onClick = {
+                        viewModel.refreshInstalledIconPacks()
+                        showIconPackPicker = true
+                      },
+                    )
+                  }
+                }
               }
 
             SettingsSection.HOME_LAYOUT ->
@@ -821,6 +850,23 @@ fun LauncherSettingsScreen(
                           modifier = Modifier.testTag("icon_shape_selector"),
                         )
                       }
+                      HorizontalDivider(color = acrylic.divider, modifier = Modifier.padding(horizontal = 16.dp))
+                      SettingsCategoryRow(
+                        icon = Icons.Rounded.Apps,
+                        title = "Third-Party Icon Pack",
+                        subtitle =
+                          if (prefs.selectedIconPackPackage.isNullOrBlank()) {
+                            "$activePackLabel • Tap to apply One UI, OxygenOS or Pixel packs"
+                          } else {
+                            "Active: $activePackLabel"
+                          },
+                        badgeText = if (!prefs.selectedIconPackPackage.isNullOrBlank()) "Pack" else null,
+                        testTag = "settings_home_icon_pack",
+                        onClick = {
+                          viewModel.refreshInstalledIconPacks()
+                          showIconPackPicker = true
+                        },
+                      )
                     }
                   }
                 }
@@ -1014,6 +1060,7 @@ fun LauncherSettingsScreen(
                             iconBitmap = app.icon,
                             edgeColorArgb = app.edgeColorArgb,
                             isLegacyIcon = app.isLegacyIcon,
+                            hasIconPackOverride = app.hasIconPackOverride,
                             iconShape = prefs.iconShape,
                             iconSize = 44.dp,
                             showLabel = false,
@@ -1216,6 +1263,17 @@ fun LauncherSettingsScreen(
         showCustomizationBarEditor = false
         editingCustomizationSlot = null
       },
+    )
+  }
+
+  if (showIconPackPicker) {
+    IconPackPickerDialog(
+      installedPacks = state.installedIconPacks,
+      selectedPackPackage = prefs.selectedIconPackPackage,
+      isLoading = state.isLoadingIconPacks,
+      onSelectPack = viewModel::setSelectedIconPack,
+      onRefresh = viewModel::refreshInstalledIconPacks,
+      onDismiss = { showIconPackPicker = false },
     )
   }
 }

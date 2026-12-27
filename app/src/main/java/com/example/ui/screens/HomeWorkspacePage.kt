@@ -759,6 +759,7 @@ fun HomeWorkspacePage(
                           iconBitmap = app.icon,
                           edgeColorArgb = app.edgeColorArgb,
                           isLegacyIcon = app.isLegacyIcon,
+                          hasIconPackOverride = app.hasIconPackOverride,
                           iconShape = prefs.iconShape,
                           iconSize = prefs.iconSizeDp.dp,
                           showElevationShadow = true,

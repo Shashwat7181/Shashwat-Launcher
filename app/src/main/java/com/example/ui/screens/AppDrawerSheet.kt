@@ -823,6 +823,7 @@ fun AppDrawerSheet(
                           iconBitmap = app.icon,
                           edgeColorArgb = app.edgeColorArgb,
                           isLegacyIcon = app.isLegacyIcon,
+                          hasIconPackOverride = app.hasIconPackOverride,
                           iconShape = prefs.iconShape,
                           iconSize = prefs.iconSizeDp.coerceIn(46, 56).dp,
                           showLabel = true,
@@ -913,6 +914,7 @@ fun AppDrawerSheet(
                         iconBitmap = app.icon,
                         edgeColorArgb = app.edgeColorArgb,
                         isLegacyIcon = app.isLegacyIcon,
+                        hasIconPackOverride = app.hasIconPackOverride,
                         iconShape = prefs.iconShape,
                         iconSize = prefs.iconSizeDp.dp,
                         showLabel = prefs.showAppLabels,
@@ -1040,6 +1042,7 @@ fun AppDrawerSheet(
                             iconBitmap = app.icon,
                             edgeColorArgb = app.edgeColorArgb,
                             isLegacyIcon = app.isLegacyIcon,
+                            hasIconPackOverride = app.hasIconPackOverride,
                             iconShape = prefs.iconShape,
                             iconSize = (prefs.iconSizeDp - 4).coerceIn(44, 54).dp,
                             showLabel = true,
@@ -1100,18 +1103,9 @@ fun AppDrawerSheet(
                       ) { app ->
                         Box(
                           modifier =
-                            Modifier.animateItem(
-                              fadeInSpec = tween(140),
-                              fadeOutSpec = tween(100),
-                              placementSpec =
-                                spring(
-                                  dampingRatio = 0.85f,
-                                  stiffness = Spring.StiffnessMedium,
-                                ),
-                            )
-                              .onPlaced { coords ->
-                                itemCoordsMap[app.uniqueKey] = coords
-                              },
+                            Modifier.onPlaced { coords ->
+                              itemCoordsMap[app.uniqueKey] = coords
+                            },
                           contentAlignment = Alignment.Center,
                         ) {
                           AppIconView(
@@ -1120,6 +1114,7 @@ fun AppDrawerSheet(
                             iconBitmap = app.icon,
                             edgeColorArgb = app.edgeColorArgb,
                             isLegacyIcon = app.isLegacyIcon,
+                            hasIconPackOverride = app.hasIconPackOverride,
                             iconShape = prefs.iconShape,
                             iconSize = prefs.iconSizeDp.dp,
                             showLabel = prefs.showAppLabels,
@@ -1200,43 +1195,15 @@ fun AppDrawerSheet(
                       }
                     }
 
-                    // Floating 48.dp Circular Letter Preview Bubble with spring pop (0f -> 1.15f -> 1.0f)
-                    if (bubbleScale.value > 0.01f || activeScrubLetter != null) {
-                      Box(
-                        modifier =
-                          Modifier.align(Alignment.TopEnd)
-                            .padding(end = 48.dp)
-                            .offset {
-                              val bubblePx = with(density) { 48.dp.roundToPx() }
-                              IntOffset(
-                                x = 0,
-                                y = (activeScrubY.roundToInt() - bubblePx / 2).coerceAtLeast(0),
-                              )
-                            }
-                            .graphicsLayer {
-                              val s = bubbleScale.value.coerceAtLeast(0f)
-                              scaleX = s
-                              scaleY = s
-                              alpha = s.coerceIn(0f, 1f)
-                              translationX = bubbleOffsetX.value * density.density
-                            },
-                      ) {
-                        Box(
-                          modifier =
-                            Modifier.size(48.dp)
-                              .clip(CircleShape)
-                              .background(acrylic.accentColor),
-                          contentAlignment = Alignment.Center,
-                        ) {
-                          Text(
-                            text = activeScrubLetter ?: "",
-                            color = Color.White,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold,
-                          )
-                        }
-                      }
-                    }
+                    // Floating 48.dp Circular Letter Preview Bubble isolated in its own graphicsLayer scope
+                    AlphabetScrubBubble(
+                      activeScrubLetter = activeScrubLetter,
+                      scrubYProvider = { activeScrubY },
+                      scaleProvider = { bubbleScale.value },
+                      offsetXProvider = { bubbleOffsetX.value },
+                      accentColor = acrylic.accentColor,
+                      modifier = Modifier.align(Alignment.TopEnd).padding(end = 48.dp),
+                    )
                   }
                 }
               }
@@ -1272,6 +1239,47 @@ fun AppDrawerSheet(
             )
           ),
       )
+    }
+  }
+}
+
+@Composable
+private fun AlphabetScrubBubble(
+  activeScrubLetter: String?,
+  scrubYProvider: () -> Float,
+  scaleProvider: () -> Float,
+  offsetXProvider: () -> Float,
+  accentColor: Color,
+  modifier: Modifier = Modifier,
+) {
+  val density = LocalDensity.current
+  Box(
+    modifier =
+      modifier.graphicsLayer {
+        val s = scaleProvider().coerceAtLeast(0f)
+        val bubblePx = 48.dp.toPx()
+        scaleX = s
+        scaleY = s
+        alpha = s.coerceIn(0f, 1f)
+        translationX = offsetXProvider() * density.density
+        translationY = (scrubYProvider() - bubblePx / 2f).coerceAtLeast(0f)
+      },
+  ) {
+    if (activeScrubLetter != null || scaleProvider() > 0.01f) {
+      Box(
+        modifier =
+          Modifier.size(48.dp)
+            .clip(CircleShape)
+            .background(accentColor),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = activeScrubLetter ?: "",
+          color = Color.White,
+          fontSize = 22.sp,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
     }
   }
 }

@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -10,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -280,64 +280,296 @@ fun OneUiSystemIconTile(
     modifier = modifier.fillMaxSize().background(gradient).then(borderModifier),
     contentAlignment = Alignment.Center,
   ) {
-    Canvas(modifier = Modifier.fillMaxSize().padding(tilePadding)) {
-      val s = minOf(size.width, size.height)
-      val strokeW = (s * 0.072f).coerceIn(1.3f, 5.2f)
-      val stroke = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
-      val tint = type.glyphTint
+    Box(
+      modifier =
+        Modifier.fillMaxSize()
+          .padding(tilePadding)
+          .drawWithCache {
+            val s = minOf(size.width, size.height)
+            val strokeW = (s * 0.072f).coerceIn(1.3f, 5.2f)
+            val stroke = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val tint = type.glyphTint
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val cy = h / 2f
+            val cachedPath = buildCachedSystemGlyphPath(type, w, h, cx, cy)
+            val calendarTextLayout =
+              if (type == OneUiSystemIconType.CALENDAR && textMeasurer != null && todayNumber.isNotEmpty() && w >= 32f) {
+                val fontSizeSp = (s * 0.11f).coerceIn(8f, 15f).sp
+                textMeasurer.measure(
+                  text = todayNumber,
+                  style = TextStyle(color = tint, fontSize = fontSizeSp, fontWeight = FontWeight.Bold),
+                )
+              } else {
+                null
+              }
 
-      when (type) {
-        OneUiSystemIconType.PHONE -> drawPhoneGlyph(tint, stroke)
-        OneUiSystemIconType.CONTACTS -> drawContactsGlyph(tint, stroke)
-        OneUiSystemIconType.MESSAGES -> drawMessagesGlyph(tint, stroke)
-        OneUiSystemIconType.CAMERA -> drawCameraGlyph(tint, stroke)
-        OneUiSystemIconType.GALLERY -> drawGalleryFlowerGlyph(tint, stroke)
-        OneUiSystemIconType.PHOTOS -> drawPhotosGlyph(tint, stroke)
-        OneUiSystemIconType.SETTINGS -> drawSettingsGlyph(tint, stroke)
-        OneUiSystemIconType.FILES -> drawFilesGlyph(tint, stroke)
-        OneUiSystemIconType.CLOCK -> drawClockGlyph(tint, stroke)
-        OneUiSystemIconType.CALENDAR -> drawCalendarGlyph(tint, stroke, textMeasurer, todayNumber)
-        OneUiSystemIconType.CALCULATOR -> drawCalculatorGlyph(tint, strokeW)
-        OneUiSystemIconType.MUSIC -> drawMusicGlyph(tint, stroke, strokeW)
-        OneUiSystemIconType.VIDEO -> drawVideoGlyph(tint, stroke)
-        OneUiSystemIconType.RECORDER -> drawRecorderGlyph(tint, strokeW)
-        OneUiSystemIconType.DOWNLOADS -> drawDownloadsGlyph(tint, stroke)
-        OneUiSystemIconType.EMAIL -> drawEmailGlyph(tint, stroke)
-        OneUiSystemIconType.NOTES -> drawNotesGlyph(tint, stroke)
-        OneUiSystemIconType.BROWSER -> drawBrowserGlyph(tint, stroke)
-        OneUiSystemIconType.WEATHER -> drawWeatherGlyph(tint, stroke)
-        OneUiSystemIconType.RADIO -> drawRadioGlyph(tint, stroke, strokeW)
-        OneUiSystemIconType.SECURITY -> drawSecurityGlyph(tint, stroke)
-        OneUiSystemIconType.STORE -> drawStoreGlyph(tint, stroke)
-      }
-    }
+            onDrawBehind {
+              when (type) {
+                OneUiSystemIconType.PHONE ->
+                  cachedPath?.let { drawPath(it, color = tint, style = stroke) }
+                OneUiSystemIconType.CONTACTS -> drawContactsGlyph(tint, stroke)
+                OneUiSystemIconType.MESSAGES -> {
+                  cachedPath?.let { drawPath(it, color = tint, style = stroke) }
+                  drawLine(tint, Offset(w * 0.28f, h * 0.40f), Offset(w * 0.72f, h * 0.40f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                  drawLine(tint, Offset(w * 0.28f, h * 0.54f), Offset(w * 0.58f, h * 0.54f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                }
+                OneUiSystemIconType.CAMERA -> {
+                  cachedPath?.let { drawPath(it, color = tint, style = stroke) }
+                  drawCircle(color = tint, radius = s * 0.17f, center = Offset(w * 0.50f, h * 0.55f), style = stroke)
+                }
+                OneUiSystemIconType.GALLERY -> drawGalleryFlowerGlyph(tint, stroke)
+                OneUiSystemIconType.PHOTOS -> {
+                  drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.12f, h * 0.16f),
+                    size = Size(w * 0.76f, h * 0.68f),
+                    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+                    style = stroke,
+                  )
+                  drawCircle(color = tint, radius = w * 0.07f, center = Offset(w * 0.33f, h * 0.36f), style = stroke)
+                  cachedPath?.let { drawPath(it, color = tint, style = stroke) }
+                }
+                OneUiSystemIconType.SETTINGS -> {
+                  cachedPath?.let { drawPath(it, color = tint, style = stroke) }
+                  drawCircle(color = tint, radius = s * 0.42f * 0.36f, center = center, style = stroke)
+                }
+                OneUiSystemIconType.FILES -> {
+                  cachedPath?.let { drawPath(it, color = tint, style = stroke) }
+                  drawLine(tint, Offset(w * 0.12f, h * 0.41f), Offset(w * 0.88f, h * 0.41f), strokeWidth = strokeW)
+                }
+                OneUiSystemIconType.CLOCK -> drawClockGlyph(tint, stroke)
+                OneUiSystemIconType.CALENDAR -> {
+                  drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.12f, h * 0.20f),
+                    size = Size(w * 0.76f, h * 0.68f),
+                    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+                    style = stroke,
+                  )
+                  drawLine(tint, Offset(w * 0.32f, h * 0.12f), Offset(w * 0.32f, h * 0.25f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                  drawLine(tint, Offset(w * 0.68f, h * 0.12f), Offset(w * 0.68f, h * 0.25f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                  drawLine(tint, Offset(w * 0.13f, h * 0.38f), Offset(w * 0.87f, h * 0.38f), strokeWidth = strokeW)
+                  if (calendarTextLayout != null) {
+                    drawText(
+                      textLayoutResult = calendarTextLayout,
+                      topLeft =
+                        Offset(
+                          x = center.x - calendarTextLayout.size.width / 2f,
+                          y = h * 0.62f - calendarTextLayout.size.height / 2f,
+                        ),
+                    )
+                  }
+                }
+                OneUiSystemIconType.CALCULATOR -> drawCalculatorGlyph(tint, strokeW)
+                OneUiSystemIconType.MUSIC -> {
+                  drawCircle(color = tint, radius = w * 0.14f, center = Offset(w * 0.37f, h * 0.72f), style = stroke)
+                  cachedPath?.let { drawPath(it, color = tint, style = stroke) }
+                }
+                OneUiSystemIconType.VIDEO -> {
+                  drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.11f, h * 0.17f),
+                    size = Size(w * 0.78f, h * 0.66f),
+                    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+                    style = stroke,
+                  )
+                  cachedPath?.let { drawPath(it, color = tint, style = stroke) }
+                }
+                OneUiSystemIconType.RECORDER -> drawRecorderGlyph(tint, strokeW)
+                OneUiSystemIconType.DOWNLOADS -> {
+                  drawCircle(color = tint, radius = s * 0.43f, center = center, style = stroke)
+                  drawLine(tint, Offset(center.x, h * 0.27f), Offset(center.x, h * 0.66f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                  cachedPath?.let { drawPath(it, color = tint, style = stroke) }
+                }
+                OneUiSystemIconType.EMAIL -> {
+                  drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.10f, h * 0.20f),
+                    size = Size(w * 0.80f, h * 0.60f),
+                    cornerRadius = CornerRadius(w * 0.13f, w * 0.13f),
+                    style = stroke,
+                  )
+                  cachedPath?.let { drawPath(it, color = tint, style = stroke) }
+                }
+                OneUiSystemIconType.NOTES -> drawNotesGlyph(tint, stroke)
+                OneUiSystemIconType.BROWSER -> drawBrowserGlyph(tint, stroke)
+                OneUiSystemIconType.WEATHER -> {
+                  drawCircle(color = tint, radius = w * 0.13f, center = Offset(w * 0.33f, h * 0.34f), style = stroke)
+                  cachedPath?.let { drawPath(it, color = tint, style = stroke) }
+                }
+                OneUiSystemIconType.RADIO -> drawRadioGlyph(tint, stroke, strokeW)
+                OneUiSystemIconType.SECURITY -> {
+                  cachedPath?.let { drawPath(it, color = tint, style = stroke) }
+                  drawCircle(color = tint, radius = w * 0.08f, center = Offset(center.x, h * 0.44f), style = stroke)
+                  drawLine(tint, Offset(center.x, h * 0.52f), Offset(center.x, h * 0.63f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                }
+                OneUiSystemIconType.STORE -> drawStoreGlyph(tint, stroke)
+              }
+            }
+          },
+    )
   }
 }
 
-private fun DrawScope.drawPhoneGlyph(color: Color, stroke: Stroke) {
-  val w = size.width
-  val h = size.height
-  val path =
-    Path().apply {
-      moveTo(w * 0.24f, h * 0.14f)
-      lineTo(w * 0.36f, h * 0.14f)
-      cubicTo(w * 0.40f, h * 0.14f, w * 0.43f, h * 0.18f, w * 0.44f, h * 0.23f)
-      lineTo(w * 0.46f, h * 0.32f)
-      cubicTo(w * 0.47f, h * 0.36f, w * 0.44f, h * 0.40f, w * 0.40f, h * 0.42f)
-      lineTo(w * 0.36f, h * 0.45f)
-      cubicTo(w * 0.41f, h * 0.54f, w * 0.46f, h * 0.59f, w * 0.55f, h * 0.64f)
-      lineTo(w * 0.58f, h * 0.60f)
-      cubicTo(w * 0.60f, h * 0.56f, w * 0.64f, h * 0.53f, w * 0.68f, h * 0.54f)
-      lineTo(w * 0.77f, h * 0.56f)
-      cubicTo(w * 0.82f, h * 0.57f, w * 0.86f, h * 0.60f, w * 0.86f, h * 0.64f)
-      lineTo(w * 0.86f, h * 0.76f)
-      cubicTo(w * 0.86f, h * 0.82f, w * 0.81f, h * 0.86f, w * 0.74f, h * 0.86f)
-      cubicTo(w * 0.39f, h * 0.84f, w * 0.16f, h * 0.61f, w * 0.14f, h * 0.26f)
-      cubicTo(w * 0.14f, h * 0.19f, w * 0.18f, h * 0.14f, w * 0.24f, h * 0.14f)
-      close()
+private fun buildCachedSystemGlyphPath(
+  type: OneUiSystemIconType,
+  w: Float,
+  h: Float,
+  cx: Float,
+  cy: Float,
+): Path? =
+  when (type) {
+    OneUiSystemIconType.PHONE ->
+      Path().apply {
+        moveTo(w * 0.24f, h * 0.14f)
+        lineTo(w * 0.36f, h * 0.14f)
+        cubicTo(w * 0.40f, h * 0.14f, w * 0.43f, h * 0.18f, w * 0.44f, h * 0.23f)
+        lineTo(w * 0.46f, h * 0.32f)
+        cubicTo(w * 0.47f, h * 0.36f, w * 0.44f, h * 0.40f, w * 0.40f, h * 0.42f)
+        lineTo(w * 0.36f, h * 0.45f)
+        cubicTo(w * 0.41f, h * 0.54f, w * 0.46f, h * 0.59f, w * 0.55f, h * 0.64f)
+        lineTo(w * 0.58f, h * 0.60f)
+        cubicTo(w * 0.60f, h * 0.56f, w * 0.64f, h * 0.53f, w * 0.68f, h * 0.54f)
+        lineTo(w * 0.77f, h * 0.56f)
+        cubicTo(w * 0.82f, h * 0.57f, w * 0.86f, h * 0.60f, w * 0.86f, h * 0.64f)
+        lineTo(w * 0.86f, h * 0.76f)
+        cubicTo(w * 0.86f, h * 0.82f, w * 0.81f, h * 0.86f, w * 0.74f, h * 0.86f)
+        cubicTo(w * 0.39f, h * 0.84f, w * 0.16f, h * 0.61f, w * 0.14f, h * 0.26f)
+        cubicTo(w * 0.14f, h * 0.19f, w * 0.18f, h * 0.14f, w * 0.24f, h * 0.14f)
+        close()
+      }
+
+    OneUiSystemIconType.MESSAGES ->
+      Path().apply {
+        moveTo(w * 0.22f, h * 0.17f)
+        lineTo(w * 0.78f, h * 0.17f)
+        cubicTo(w * 0.86f, h * 0.17f, w * 0.90f, h * 0.22f, w * 0.90f, h * 0.30f)
+        lineTo(w * 0.90f, h * 0.62f)
+        cubicTo(w * 0.90f, h * 0.70f, w * 0.86f, h * 0.75f, w * 0.78f, h * 0.75f)
+        lineTo(w * 0.40f, h * 0.75f)
+        lineTo(w * 0.20f, h * 0.88f)
+        lineTo(w * 0.22f, h * 0.75f)
+        cubicTo(w * 0.14f, h * 0.74f, w * 0.10f, h * 0.69f, w * 0.10f, h * 0.62f)
+        lineTo(w * 0.10f, h * 0.30f)
+        cubicTo(w * 0.10f, h * 0.22f, w * 0.14f, h * 0.17f, w * 0.22f, h * 0.17f)
+        close()
+      }
+
+    OneUiSystemIconType.CAMERA ->
+      Path().apply {
+        moveTo(w * 0.18f, h * 0.28f)
+        lineTo(w * 0.31f, h * 0.28f)
+        lineTo(w * 0.37f, h * 0.17f)
+        lineTo(w * 0.63f, h * 0.17f)
+        lineTo(w * 0.69f, h * 0.28f)
+        lineTo(w * 0.82f, h * 0.28f)
+        cubicTo(w * 0.88f, h * 0.28f, w * 0.91f, h * 0.32f, w * 0.91f, h * 0.38f)
+        lineTo(w * 0.91f, h * 0.73f)
+        cubicTo(w * 0.91f, h * 0.79f, w * 0.88f, h * 0.83f, w * 0.82f, h * 0.83f)
+        lineTo(w * 0.18f, h * 0.83f)
+        cubicTo(w * 0.12f, h * 0.83f, w * 0.09f, h * 0.79f, w * 0.09f, h * 0.73f)
+        lineTo(w * 0.09f, h * 0.38f)
+        cubicTo(w * 0.09f, h * 0.32f, w * 0.12f, h * 0.28f, w * 0.18f, h * 0.28f)
+        close()
+      }
+
+    OneUiSystemIconType.PHOTOS ->
+      Path().apply {
+        moveTo(w * 0.16f, h * 0.75f)
+        lineTo(w * 0.42f, h * 0.50f)
+        lineTo(w * 0.56f, h * 0.64f)
+        lineTo(w * 0.68f, h * 0.52f)
+        lineTo(w * 0.84f, h * 0.74f)
+      }
+
+    OneUiSystemIconType.SETTINGS -> {
+      val outerR = minOf(w, h) * 0.42f
+      val innerR = outerR * 0.74f
+      val totalSteps = 8 * 4
+      Path().apply {
+        for (i in 0 until totalSteps) {
+          val angle = (i.toDouble() / totalSteps) * 2.0 * PI
+          val stepMod = i % 4
+          val r = if (stepMod == 1 || stepMod == 2) outerR else innerR
+          val px = cx + (r * cos(angle)).toFloat()
+          val py = cy + (r * sin(angle)).toFloat()
+          if (i == 0) moveTo(px, py) else lineTo(px, py)
+        }
+        close()
+      }
     }
-  drawPath(path, color = color, style = stroke)
-}
+
+    OneUiSystemIconType.FILES ->
+      Path().apply {
+        moveTo(w * 0.10f, h * 0.25f)
+        cubicTo(w * 0.10f, h * 0.20f, w * 0.14f, h * 0.18f, w * 0.20f, h * 0.18f)
+        lineTo(w * 0.39f, h * 0.18f)
+        lineTo(w * 0.48f, h * 0.27f)
+        lineTo(w * 0.82f, h * 0.27f)
+        cubicTo(w * 0.87f, h * 0.27f, w * 0.90f, h * 0.31f, w * 0.90f, h * 0.36f)
+        lineTo(w * 0.90f, h * 0.73f)
+        cubicTo(w * 0.90f, h * 0.79f, w * 0.86f, h * 0.82f, w * 0.80f, h * 0.82f)
+        lineTo(w * 0.20f, h * 0.82f)
+        cubicTo(w * 0.14f, h * 0.82f, w * 0.10f, h * 0.79f, w * 0.10f, h * 0.73f)
+        close()
+      }
+
+    OneUiSystemIconType.MUSIC ->
+      Path().apply {
+        moveTo(w * 0.51f, h * 0.72f)
+        lineTo(w * 0.51f, h * 0.18f)
+        cubicTo(w * 0.65f, h * 0.20f, w * 0.76f, h * 0.28f, w * 0.77f, h * 0.40f)
+      }
+
+    OneUiSystemIconType.VIDEO ->
+      Path().apply {
+        moveTo(w * 0.42f, h * 0.36f)
+        lineTo(w * 0.66f, h * 0.50f)
+        lineTo(w * 0.42f, h * 0.64f)
+        close()
+      }
+
+    OneUiSystemIconType.DOWNLOADS ->
+      Path().apply {
+        moveTo(w * 0.33f, h * 0.52f)
+        lineTo(cx, h * 0.69f)
+        lineTo(w * 0.67f, h * 0.52f)
+      }
+
+    OneUiSystemIconType.EMAIL ->
+      Path().apply {
+        moveTo(w * 0.14f, h * 0.26f)
+        lineTo(cx, h * 0.53f)
+        lineTo(w * 0.86f, h * 0.26f)
+      }
+
+    OneUiSystemIconType.WEATHER ->
+      Path().apply {
+        moveTo(w * 0.30f, h * 0.76f)
+        lineTo(w * 0.74f, h * 0.76f)
+        cubicTo(w * 0.86f, h * 0.76f, w * 0.90f, h * 0.62f, w * 0.82f, h * 0.54f)
+        cubicTo(w * 0.80f, h * 0.45f, w * 0.71f, h * 0.41f, w * 0.64f, h * 0.44f)
+        cubicTo(w * 0.60f, h * 0.34f, w * 0.45f, h * 0.33f, w * 0.40f, h * 0.45f)
+        cubicTo(w * 0.27f, h * 0.45f, w * 0.20f, h * 0.57f, w * 0.22f, h * 0.67f)
+        cubicTo(w * 0.23f, h * 0.72f, w * 0.26f, h * 0.76f, w * 0.30f, h * 0.76f)
+        close()
+      }
+
+    OneUiSystemIconType.SECURITY ->
+      Path().apply {
+        moveTo(cx, h * 0.12f)
+        lineTo(w * 0.84f, h * 0.24f)
+        lineTo(w * 0.84f, h * 0.52f)
+        cubicTo(w * 0.84f, h * 0.70f, w * 0.68f, h * 0.82f, cx, h * 0.89f)
+        cubicTo(w * 0.32f, h * 0.82f, w * 0.16f, h * 0.70f, w * 0.16f, h * 0.52f)
+        lineTo(w * 0.16f, h * 0.24f)
+        close()
+      }
+
+    else -> null
+  }
 
 private fun DrawScope.drawContactsGlyph(color: Color, stroke: Stroke) {
   val w = size.width
@@ -361,53 +593,6 @@ private fun DrawScope.drawContactsGlyph(color: Color, stroke: Stroke) {
   )
 }
 
-private fun DrawScope.drawMessagesGlyph(color: Color, stroke: Stroke) {
-  val w = size.width
-  val h = size.height
-  val path =
-    Path().apply {
-      moveTo(w * 0.22f, h * 0.17f)
-      lineTo(w * 0.78f, h * 0.17f)
-      cubicTo(w * 0.86f, h * 0.17f, w * 0.90f, h * 0.22f, w * 0.90f, h * 0.30f)
-      lineTo(w * 0.90f, h * 0.62f)
-      cubicTo(w * 0.90f, h * 0.70f, w * 0.86f, h * 0.75f, w * 0.78f, h * 0.75f)
-      lineTo(w * 0.40f, h * 0.75f)
-      lineTo(w * 0.20f, h * 0.88f)
-      lineTo(w * 0.22f, h * 0.75f)
-      cubicTo(w * 0.14f, h * 0.74f, w * 0.10f, h * 0.69f, w * 0.10f, h * 0.62f)
-      lineTo(w * 0.10f, h * 0.30f)
-      cubicTo(w * 0.10f, h * 0.22f, w * 0.14f, h * 0.17f, w * 0.22f, h * 0.17f)
-      close()
-    }
-  drawPath(path, color = color, style = stroke)
-  drawLine(color, Offset(w * 0.28f, h * 0.40f), Offset(w * 0.72f, h * 0.40f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-  drawLine(color, Offset(w * 0.28f, h * 0.54f), Offset(w * 0.58f, h * 0.54f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-}
-
-private fun DrawScope.drawCameraGlyph(color: Color, stroke: Stroke) {
-  val w = size.width
-  val h = size.height
-  val body =
-    Path().apply {
-      moveTo(w * 0.18f, h * 0.28f)
-      lineTo(w * 0.31f, h * 0.28f)
-      lineTo(w * 0.37f, h * 0.17f)
-      lineTo(w * 0.63f, h * 0.17f)
-      lineTo(w * 0.69f, h * 0.28f)
-      lineTo(w * 0.82f, h * 0.28f)
-      cubicTo(w * 0.88f, h * 0.28f, w * 0.91f, h * 0.32f, w * 0.91f, h * 0.38f)
-      lineTo(w * 0.91f, h * 0.73f)
-      cubicTo(w * 0.91f, h * 0.79f, w * 0.88f, h * 0.83f, w * 0.82f, h * 0.83f)
-      lineTo(w * 0.18f, h * 0.83f)
-      cubicTo(w * 0.12f, h * 0.83f, w * 0.09f, h * 0.79f, w * 0.09f, h * 0.73f)
-      lineTo(w * 0.09f, h * 0.38f)
-      cubicTo(w * 0.09f, h * 0.32f, w * 0.12f, h * 0.28f, w * 0.18f, h * 0.28f)
-      close()
-    }
-  drawPath(body, color = color, style = stroke)
-  drawCircle(color = color, radius = minOf(w, h) * 0.17f, center = Offset(w * 0.50f, h * 0.55f), style = stroke)
-}
-
 private fun DrawScope.drawGalleryFlowerGlyph(color: Color, stroke: Stroke) {
   val r = minOf(size.width, size.height) * 0.18f
   for (i in 0 until 6) {
@@ -422,68 +607,6 @@ private fun DrawScope.drawGalleryFlowerGlyph(color: Color, stroke: Stroke) {
       )
     }
   }
-}
-
-private fun DrawScope.drawPhotosGlyph(color: Color, stroke: Stroke) {
-  val w = size.width
-  val h = size.height
-  drawRoundRect(
-    color = color,
-    topLeft = Offset(w * 0.12f, h * 0.16f),
-    size = Size(w * 0.76f, h * 0.68f),
-    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-    style = stroke,
-  )
-  drawCircle(color = color, radius = w * 0.07f, center = Offset(w * 0.33f, h * 0.36f), style = stroke)
-  val mountains =
-    Path().apply {
-      moveTo(w * 0.16f, h * 0.75f)
-      lineTo(w * 0.42f, h * 0.50f)
-      lineTo(w * 0.56f, h * 0.64f)
-      lineTo(w * 0.68f, h * 0.52f)
-      lineTo(w * 0.84f, h * 0.74f)
-    }
-  drawPath(mountains, color = color, style = stroke)
-}
-
-private fun DrawScope.drawSettingsGlyph(color: Color, stroke: Stroke) {
-  val outerR = minOf(size.width, size.height) * 0.42f
-  val innerR = outerR * 0.74f
-  val teeth = 8
-  val path = Path()
-  val totalSteps = teeth * 4
-  for (i in 0 until totalSteps) {
-    val angle = (i.toDouble() / totalSteps) * 2.0 * PI
-    val stepMod = i % 4
-    val r = if (stepMod == 1 || stepMod == 2) outerR else innerR
-    val px = center.x + (r * cos(angle)).toFloat()
-    val py = center.y + (r * sin(angle)).toFloat()
-    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-  }
-  path.close()
-  drawPath(path, color = color, style = stroke)
-  drawCircle(color = color, radius = outerR * 0.36f, center = center, style = stroke)
-}
-
-private fun DrawScope.drawFilesGlyph(color: Color, stroke: Stroke) {
-  val w = size.width
-  val h = size.height
-  val path =
-    Path().apply {
-      moveTo(w * 0.10f, h * 0.25f)
-      cubicTo(w * 0.10f, h * 0.20f, w * 0.14f, h * 0.18f, w * 0.20f, h * 0.18f)
-      lineTo(w * 0.39f, h * 0.18f)
-      lineTo(w * 0.48f, h * 0.27f)
-      lineTo(w * 0.82f, h * 0.27f)
-      cubicTo(w * 0.87f, h * 0.27f, w * 0.90f, h * 0.31f, w * 0.90f, h * 0.36f)
-      lineTo(w * 0.90f, h * 0.73f)
-      cubicTo(w * 0.90f, h * 0.79f, w * 0.86f, h * 0.82f, w * 0.80f, h * 0.82f)
-      lineTo(w * 0.20f, h * 0.82f)
-      cubicTo(w * 0.14f, h * 0.82f, w * 0.10f, h * 0.79f, w * 0.10f, h * 0.73f)
-      close()
-    }
-  drawPath(path, color = color, style = stroke)
-  drawLine(color, Offset(w * 0.12f, h * 0.41f), Offset(w * 0.88f, h * 0.41f), strokeWidth = stroke.width)
 }
 
 private fun DrawScope.drawClockGlyph(color: Color, stroke: Stroke) {
@@ -503,42 +626,6 @@ private fun DrawScope.drawClockGlyph(color: Color, stroke: Stroke) {
     strokeWidth = stroke.width,
     cap = StrokeCap.Round,
   )
-}
-
-private fun DrawScope.drawCalendarGlyph(
-  color: Color,
-  stroke: Stroke,
-  textMeasurer: androidx.compose.ui.text.TextMeasurer?,
-  dayText: String,
-) {
-  val w = size.width
-  val h = size.height
-  drawRoundRect(
-    color = color,
-    topLeft = Offset(w * 0.12f, h * 0.20f),
-    size = Size(w * 0.76f, h * 0.68f),
-    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-    style = stroke,
-  )
-  drawLine(color, Offset(w * 0.32f, h * 0.12f), Offset(w * 0.32f, h * 0.25f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-  drawLine(color, Offset(w * 0.68f, h * 0.12f), Offset(w * 0.68f, h * 0.25f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-  drawLine(color, Offset(w * 0.13f, h * 0.38f), Offset(w * 0.87f, h * 0.38f), strokeWidth = stroke.width)
-  if (textMeasurer != null && dayText.isNotEmpty() && size.width >= 32f) {
-    val fontSizeSp = (minOf(w, h) * 0.11f).coerceIn(8f, 15f).sp
-    val measured =
-      textMeasurer.measure(
-        text = dayText,
-        style = TextStyle(color = color, fontSize = fontSizeSp, fontWeight = FontWeight.Bold),
-      )
-    drawText(
-      textLayoutResult = measured,
-      topLeft =
-        Offset(
-          x = center.x - measured.size.width / 2f,
-          y = h * 0.62f - measured.size.height / 2f,
-        ),
-    )
-  }
 }
 
 private fun DrawScope.drawCalculatorGlyph(color: Color, strokeW: Float) {
@@ -564,39 +651,6 @@ private fun DrawScope.drawCalculatorGlyph(color: Color, strokeW: Float) {
   drawCircle(color, radius = strokeW * 0.55f, center = Offset(p4.x, p4.y + arm * 0.72f))
 }
 
-private fun DrawScope.drawMusicGlyph(color: Color, stroke: Stroke, strokeW: Float) {
-  val w = size.width
-  val h = size.height
-  drawCircle(color = color, radius = w * 0.14f, center = Offset(w * 0.37f, h * 0.72f), style = stroke)
-  val path =
-    Path().apply {
-      moveTo(w * 0.51f, h * 0.72f)
-      lineTo(w * 0.51f, h * 0.18f)
-      cubicTo(w * 0.65f, h * 0.20f, w * 0.76f, h * 0.28f, w * 0.77f, h * 0.40f)
-    }
-  drawPath(path, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
-}
-
-private fun DrawScope.drawVideoGlyph(color: Color, stroke: Stroke) {
-  val w = size.width
-  val h = size.height
-  drawRoundRect(
-    color = color,
-    topLeft = Offset(w * 0.11f, h * 0.17f),
-    size = Size(w * 0.78f, h * 0.66f),
-    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-    style = stroke,
-  )
-  val tri =
-    Path().apply {
-      moveTo(w * 0.42f, h * 0.36f)
-      lineTo(w * 0.66f, h * 0.50f)
-      lineTo(w * 0.42f, h * 0.64f)
-      close()
-    }
-  drawPath(tri, color = color, style = stroke)
-}
-
 private fun DrawScope.drawRecorderGlyph(color: Color, strokeW: Float) {
   val w = size.width
   val h = size.height
@@ -612,39 +666,6 @@ private fun DrawScope.drawRecorderGlyph(color: Color, strokeW: Float) {
       cap = StrokeCap.Round,
     )
   }
-}
-
-private fun DrawScope.drawDownloadsGlyph(color: Color, stroke: Stroke) {
-  val w = size.width
-  val h = size.height
-  drawCircle(color = color, radius = minOf(w, h) * 0.43f, center = center, style = stroke)
-  drawLine(color, Offset(center.x, h * 0.27f), Offset(center.x, h * 0.66f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-  val arrow =
-    Path().apply {
-      moveTo(w * 0.33f, h * 0.52f)
-      lineTo(center.x, h * 0.69f)
-      lineTo(w * 0.67f, h * 0.52f)
-    }
-  drawPath(arrow, color = color, style = stroke)
-}
-
-private fun DrawScope.drawEmailGlyph(color: Color, stroke: Stroke) {
-  val w = size.width
-  val h = size.height
-  drawRoundRect(
-    color = color,
-    topLeft = Offset(w * 0.10f, h * 0.20f),
-    size = Size(w * 0.80f, h * 0.60f),
-    cornerRadius = CornerRadius(w * 0.13f, w * 0.13f),
-    style = stroke,
-  )
-  val flap =
-    Path().apply {
-      moveTo(w * 0.14f, h * 0.26f)
-      lineTo(center.x, h * 0.53f)
-      lineTo(w * 0.86f, h * 0.26f)
-    }
-  drawPath(flap, color = color, style = stroke)
 }
 
 private fun DrawScope.drawNotesGlyph(color: Color, stroke: Stroke) {
@@ -677,24 +698,6 @@ private fun DrawScope.drawBrowserGlyph(color: Color, stroke: Stroke) {
   }
 }
 
-private fun DrawScope.drawWeatherGlyph(color: Color, stroke: Stroke) {
-  val w = size.width
-  val h = size.height
-  drawCircle(color = color, radius = w * 0.13f, center = Offset(w * 0.33f, h * 0.34f), style = stroke)
-  val cloud =
-    Path().apply {
-      moveTo(w * 0.30f, h * 0.76f)
-      lineTo(w * 0.74f, h * 0.76f)
-      cubicTo(w * 0.86f, h * 0.76f, w * 0.90f, h * 0.62f, w * 0.82f, h * 0.54f)
-      cubicTo(w * 0.80f, h * 0.45f, w * 0.71f, h * 0.41f, w * 0.64f, h * 0.44f)
-      cubicTo(w * 0.60f, h * 0.34f, w * 0.45f, h * 0.33f, w * 0.40f, h * 0.45f)
-      cubicTo(w * 0.27f, h * 0.45f, w * 0.20f, h * 0.57f, w * 0.22f, h * 0.67f)
-      cubicTo(w * 0.23f, h * 0.72f, w * 0.26f, h * 0.76f, w * 0.30f, h * 0.76f)
-      close()
-    }
-  drawPath(cloud, color = color, style = stroke)
-}
-
 private fun DrawScope.drawRadioGlyph(color: Color, stroke: Stroke, strokeW: Float) {
   val w = size.width
   val h = size.height
@@ -709,24 +712,6 @@ private fun DrawScope.drawRadioGlyph(color: Color, stroke: Stroke, strokeW: Floa
   drawCircle(color = color, radius = w * 0.11f, center = Offset(w * 0.33f, h * 0.58f), style = stroke)
   drawLine(color, Offset(w * 0.56f, h * 0.51f), Offset(w * 0.76f, h * 0.51f), strokeWidth = strokeW, cap = StrokeCap.Round)
   drawLine(color, Offset(w * 0.56f, h * 0.65f), Offset(w * 0.76f, h * 0.65f), strokeWidth = strokeW, cap = StrokeCap.Round)
-}
-
-private fun DrawScope.drawSecurityGlyph(color: Color, stroke: Stroke) {
-  val w = size.width
-  val h = size.height
-  val shield =
-    Path().apply {
-      moveTo(center.x, h * 0.12f)
-      lineTo(w * 0.84f, h * 0.24f)
-      lineTo(w * 0.84f, h * 0.52f)
-      cubicTo(w * 0.84f, h * 0.70f, w * 0.68f, h * 0.82f, center.x, h * 0.89f)
-      cubicTo(w * 0.32f, h * 0.82f, w * 0.16f, h * 0.70f, w * 0.16f, h * 0.52f)
-      lineTo(w * 0.16f, h * 0.24f)
-      close()
-    }
-  drawPath(shield, color = color, style = stroke)
-  drawCircle(color = color, radius = w * 0.08f, center = Offset(center.x, h * 0.44f), style = stroke)
-  drawLine(color, Offset(center.x, h * 0.52f), Offset(center.x, h * 0.63f), strokeWidth = stroke.width, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawStoreGlyph(color: Color, stroke: Stroke) {

@@ -145,9 +145,9 @@ fun HomeFolderIcon(
               for (c in 0..1) {
                 val app = miniApps.getOrNull(r * 2 + c)
                 val isCircularMini =
-                  app != null && isCircularPreferredIcon(app.packageName, app.label)
+                  app != null && !app.hasIconPackOverride && isCircularPreferredIcon(app.packageName, app.label)
                 val sysMiniType =
-                  app?.let { resolveOneUiSystemIcon(it.packageName, it.label) }
+                  app?.takeIf { !it.hasIconPackOverride }?.let { resolveOneUiSystemIcon(it.packageName, it.label) }
                 val miniShape = if (isCircularMini) CircleShape else SquircleShape
                 val miniBg =
                   when {
@@ -179,7 +179,12 @@ fun HomeFolderIcon(
                         modifier = Modifier.fillMaxSize().padding(if (isCircularMini) 1.dp else 2.dp),
                       )
                     } else {
-                      val zoom = if (isCircularMini) 1.36f else 1.32f
+                      val zoom =
+                        when {
+                          app.hasIconPackOverride -> 1.08f
+                          isCircularMini -> 1.36f
+                          else -> 1.32f
+                        }
                       Image(
                         bitmap = app.icon,
                         contentDescription = null,
@@ -420,6 +425,7 @@ fun HomeFolderDialog(
                 iconBitmap = app.icon,
                 edgeColorArgb = app.edgeColorArgb,
                 isLegacyIcon = app.isLegacyIcon,
+                hasIconPackOverride = app.hasIconPackOverride,
                 iconShape = iconShape,
                 iconSize = 52.dp,
                 showLabel = true,

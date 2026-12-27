@@ -375,6 +375,7 @@ fun GlanceFeedPage(
                         iconBitmap = app.icon,
                         edgeColorArgb = app.edgeColorArgb,
                         isLegacyIcon = app.isLegacyIcon,
+                        hasIconPackOverride = app.hasIconPackOverride,
                         iconShape = prefs.iconShape,
                         iconSize = 48.dp,
                         showLabel = true,

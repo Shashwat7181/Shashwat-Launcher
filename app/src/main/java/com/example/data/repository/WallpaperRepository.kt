@@ -45,6 +45,7 @@ class WallpaperRepository(
 ) {
   private val appContext = context.applicationContext
   private val wallpaperFile = File(appContext.filesDir, WALLPAPER_FILENAME)
+  private val sourceMasterFile = File(appContext.filesDir, WALLPAPER_SOURCE_FILENAME)
 
   private val _wallpaperState =
     MutableStateFlow(
@@ -111,7 +112,14 @@ class WallpaperRepository(
       runCatching {
         val rawBytes =
           when {
-            uri != null -> readUriBytesBounded(uri)
+            uri != null -> {
+              val bytes = readUriBytesBounded(uri)
+              saveMasterSourceBestEffort(bytes)
+              bytes
+            }
+            existingFile != null && existingFile == wallpaperFile &&
+              sourceMasterFile.exists() && sourceMasterFile.length() > 0L ->
+              sourceMasterFile.readBytes()
             existingFile != null && existingFile.exists() -> existingFile.readBytes()
             else -> throw IllegalStateException("No wallpaper source selected.")
           }
@@ -179,6 +187,7 @@ class WallpaperRepository(
         ) { "Unexpected wallpaper host." }
 
         val imageBytes = downloadBytes(imageUrl, MAX_IMAGE_BYTES)
+        saveMasterSourceBestEffort(imageBytes)
         saveDownsampledJpeg(imageBytes)
         val dominantColor = WallpaperColorExtractor.extractDominantColor(wallpaperFile)
         preferencesRepository.setWallpaperAttribution(title)
@@ -209,6 +218,9 @@ class WallpaperRepository(
     withContext(Dispatchers.IO) {
       if (wallpaperFile.exists()) {
         wallpaperFile.delete()
+      }
+      if (sourceMasterFile.exists()) {
+        sourceMasterFile.delete()
       }
       preferencesRepository.setWallpaperAttribution(null)
       preferencesRepository.setWallpaperDominantColorArgb(null)
@@ -294,20 +306,21 @@ class WallpaperRepository(
 
     val cropSpanW = (cropSpec.rightNorm - cropSpec.leftNorm).coerceIn(0.15f, 1f)
     val cropSpanH = (cropSpec.bottomNorm - cropSpec.topNorm).coerceIn(0.15f, 1f)
-    val zoomBoost = (1f / minOf(cropSpanW, cropSpanH)).coerceIn(1f, 2.2f)
+    val zoomBoost = (1f / minOf(cropSpanW, cropSpanH)).coerceIn(1f, 3.0f)
 
+    val dm = appContext.resources.displayMetrics
+    val screenShortSide = minOf(dm.widthPixels, dm.heightPixels).coerceIn(1080, 1440)
+    val screenLongSide = maxOf(dm.widthPixels, dm.heightPixels).coerceIn(2200, MAX_WALLPAPER_DIMENSION)
     val isLandscape = boundsOptions.outWidth > boundsOptions.outHeight
-    val targetWidth =
-      ((if (isLandscape) MAX_WALLPAPER_DIMENSION else TARGET_WALLPAPER_SHORT_SIDE) * zoomBoost)
-        .toInt()
-    val targetHeight =
-      ((if (isLandscape) TARGET_WALLPAPER_SHORT_SIDE else MAX_WALLPAPER_DIMENSION) * zoomBoost)
-        .toInt()
+    val decodeTargetWidth =
+      ((if (isLandscape) screenLongSide else screenShortSide) * zoomBoost).toInt()
+    val decodeTargetHeight =
+      ((if (isLandscape) screenShortSide else screenLongSide) * zoomBoost).toInt()
 
     val decodeOptions =
       BitmapFactory.Options().apply {
-        inSampleSize = calculateInSampleSize(boundsOptions, targetWidth, targetHeight)
-        inPreferredConfig = Bitmap.Config.RGB_565
+        inSampleSize = calculateInSampleSize(boundsOptions, decodeTargetWidth, decodeTargetHeight)
+        inPreferredConfig = Bitmap.Config.ARGB_8888
       }
 
     var bitmap =
@@ -367,14 +380,6 @@ class WallpaperRepository(
         }
       }
 
-      if (bitmap.config != Bitmap.Config.RGB_565) {
-        val rgb565 = bitmap.copy(Bitmap.Config.RGB_565, false)
-        if (rgb565 != null) {
-          bitmap.recycle()
-          bitmap = rgb565
-        }
-      }
-
       val tempFile = File(appContext.filesDir, "$WALLPAPER_FILENAME.tmp")
       FileOutputStream(tempFile).use { out ->
         bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
@@ -388,6 +393,37 @@ class WallpaperRepository(
       if (!bitmap.isRecycled) {
         bitmap.recycle()
       }
+    }
+  }
+
+  private fun saveMasterSourceBestEffort(sourceBytes: ByteArray) {
+    try {
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size, bounds)
+      if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return
+
+      val decodeOpts =
+        BitmapFactory.Options().apply {
+          inSampleSize =
+            calculateInSampleSize(bounds, MAX_WALLPAPER_DIMENSION, MAX_WALLPAPER_DIMENSION)
+          inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+      val bmp = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size, decodeOpts) ?: return
+      try {
+        val tempFile = File(appContext.filesDir, "$WALLPAPER_SOURCE_FILENAME.tmp")
+        FileOutputStream(tempFile).use { out ->
+          bmp.compress(Bitmap.CompressFormat.JPEG, 96, out)
+          out.flush()
+        }
+        if (!tempFile.renameTo(sourceMasterFile)) {
+          tempFile.copyTo(sourceMasterFile, overwrite = true)
+          tempFile.delete()
+        }
+      } finally {
+        if (!bmp.isRecycled) bmp.recycle()
+      }
+    } catch (_: Exception) {
+      // Optional master cache; crop fallback remains available
     }
   }
 
@@ -438,12 +474,12 @@ class WallpaperRepository(
 
   companion object {
     const val WALLPAPER_FILENAME = "shashwat_wallpaper.jpg"
-    private const val MAX_WALLPAPER_DIMENSION = 1280
-    private const val TARGET_WALLPAPER_SHORT_SIDE = 720
+    const val WALLPAPER_SOURCE_FILENAME = "shashwat_wallpaper_source.jpg"
+    private const val MAX_WALLPAPER_DIMENSION = 2880
     private const val BING_BASE_URL = "https://www.bing.com"
     private const val BING_ARCHIVE_URL =
       "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-US"
-    private const val JPEG_QUALITY = 88
+    private const val JPEG_QUALITY = 95
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 15_000
     private const val MAX_JSON_BYTES = 128 * 1024

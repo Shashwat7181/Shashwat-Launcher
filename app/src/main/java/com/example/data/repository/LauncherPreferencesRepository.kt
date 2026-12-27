@@ -64,6 +64,7 @@ class LauncherPreferencesRepository(
     val GRID_ROWS = intPreferencesKey("grid_rows")
     val ICON_SIZE_DP = intPreferencesKey("icon_size_dp")
     val ICON_SHAPE = stringPreferencesKey("icon_shape")
+    val ICON_PACK_PACKAGE = stringPreferencesKey("icon_pack_package")
     val SHOW_APP_LABELS = booleanPreferencesKey("show_app_labels")
     val DOCK_APPS_JSON = stringPreferencesKey("dock_apps_json")
     val PINNED_HOME_APPS_JSON = stringPreferencesKey("pinned_home_apps_json")
@@ -134,6 +135,7 @@ class LauncherPreferencesRepository(
       gridRows = (this[Keys.GRID_ROWS] ?: 5).coerceIn(5, 6),
       iconSizeDp = (this[Keys.ICON_SIZE_DP] ?: 52).coerceIn(44, 64),
       iconShape = iconShape,
+      selectedIconPackPackage = this[Keys.ICON_PACK_PACKAGE]?.takeIf { it.isNotBlank() },
       showAppLabels = this[Keys.SHOW_APP_LABELS] ?: true,
       dockApps = decodeStringList(this[Keys.DOCK_APPS_JSON]).take(MAX_DOCK_APPS),
       pinnedHomeApps = decodePinnedApps(this[Keys.PINNED_HOME_APPS_JSON]),
@@ -207,6 +209,16 @@ class LauncherPreferencesRepository(
 
   suspend fun setIconShape(shape: IconShapeOption) {
     dataStore.edit { it[Keys.ICON_SHAPE] = shape.name }
+  }
+
+  suspend fun setSelectedIconPack(packageName: String?) {
+    dataStore.edit { prefs ->
+      if (packageName.isNullOrBlank()) {
+        prefs.remove(Keys.ICON_PACK_PACKAGE)
+      } else {
+        prefs[Keys.ICON_PACK_PACKAGE] = packageName.trim()
+      }
+    }
   }
 
   suspend fun setShowAppLabels(show: Boolean) {
@@ -341,6 +353,7 @@ class LauncherPreferencesRepository(
         .put("gridRows", prefs.gridRows)
         .put("iconSizeDp", prefs.iconSizeDp)
         .put("iconShape", prefs.iconShape.name)
+        .put("selectedIconPackPackage", prefs.selectedIconPackPackage ?: "")
         .put("showAppLabels", prefs.showAppLabels)
         .put("showStatusBar", prefs.showStatusBar)
         .put("enableExpandableDock", prefs.enableExpandableDock)
@@ -401,6 +414,11 @@ class LauncherPreferencesRepository(
       }
       root.optString("iconShape").takeIf { it.isNotBlank() }?.let { raw ->
         if (IconShapeOption.entries.any { it.name == raw }) prefs[Keys.ICON_SHAPE] = raw
+      }
+      if (root.has("selectedIconPackPackage")) {
+        val packPkg = root.optString("selectedIconPackPackage").trim()
+        if (packPkg.isBlank()) prefs.remove(Keys.ICON_PACK_PACKAGE)
+        else prefs[Keys.ICON_PACK_PACKAGE] = packPkg
       }
       if (root.has("showAppLabels")) prefs[Keys.SHOW_APP_LABELS] = root.optBoolean("showAppLabels", true)
       if (root.has("showStatusBar")) prefs[Keys.SHOW_STATUS_BAR] = root.optBoolean("showStatusBar", true)

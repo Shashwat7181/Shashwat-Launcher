@@ -25,7 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,31 +77,26 @@ fun HomeClockWidget(
   Box(
     modifier =
       modifier
-        .drawBehind {
+        .drawWithCache {
           val glowCenter = Offset(x = size.width * 0.42f, y = size.height * 0.50f)
           val glowRadius = maxOf(size.width, size.height) * 0.95f
-          // Soft dark contrast cushion so white numerals stay legible on bright wallpapers
-          drawCircle(
-            brush =
-              Brush.radialGradient(
-                colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
-                center = glowCenter,
-                radius = glowRadius,
-              ),
-            radius = glowRadius,
-            center = glowCenter,
-          )
-          // Subtle ambient accent halo echoing Windows 11 Mica lighting
-          drawCircle(
-            brush =
-              Brush.radialGradient(
-                colors = listOf(acrylic.accentColor.copy(alpha = 0.16f), Color.Transparent),
-                center = glowCenter,
-                radius = glowRadius * 0.72f,
-              ),
-            radius = glowRadius * 0.72f,
-            center = glowCenter,
-          )
+          val darkCushionBrush =
+            Brush.radialGradient(
+              colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
+              center = glowCenter,
+              radius = glowRadius,
+            )
+          val accentHaloRadius = glowRadius * 0.72f
+          val accentHaloBrush =
+            Brush.radialGradient(
+              colors = listOf(acrylic.accentColor.copy(alpha = 0.16f), Color.Transparent),
+              center = glowCenter,
+              radius = accentHaloRadius,
+            )
+          onDrawBehind {
+            drawCircle(brush = darkCushionBrush, radius = glowRadius, center = glowCenter)
+            drawCircle(brush = accentHaloBrush, radius = accentHaloRadius, center = glowCenter)
+          }
         }
         .clip(RoundedCornerShape(16.dp))
         .clickable(onClick = onClick)
@@ -179,74 +174,65 @@ fun FluentAnalogDial(
   dialSize: Dp = 56.dp,
   modifier: Modifier = Modifier,
 ) {
-  Canvas(modifier = modifier.size(dialSize)) {
-    val radius = size.minDimension / 2f
-    val center = Offset(size.width / 2f, size.height / 2f)
+  Box(
+    modifier =
+      modifier.size(dialSize).drawWithCache {
+        val radius = size.minDimension / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val bezelBrush =
+          Brush.verticalGradient(
+            colors = listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.08f))
+          )
+        val bezelStroke = Stroke(width = 2.dp.toPx())
+        val majorStroke = 2.dp.toPx()
+        val minorStroke = 1.dp.toPx()
+        val hourStroke = 3.dp.toPx()
+        val minStroke = 2.dp.toPx()
+        val capRadius = 3.dp.toPx()
+        val innerCapRadius = 1.2.dp.toPx()
 
-    // Translucent frosted face
-    drawCircle(
-      color = Color.Black.copy(alpha = 0.34f),
-      radius = radius,
-      center = center,
-    )
-    // Specular beveled rim
-    drawCircle(
-      brush =
-        Brush.verticalGradient(
-          colors = listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.08f))
-        ),
-      radius = radius - 1.5f,
-      center = center,
-      style = Stroke(width = 2.dp.toPx()),
-    )
+        val tickLines =
+          Array(12) { i ->
+            val angle = (i * 30.0 - 90.0) * (PI / 180.0)
+            val isMajor = i % 3 == 0
+            val innerR = radius * (if (isMajor) 0.72f else 0.80f)
+            val outerR = radius * 0.88f
+            val cosA = cos(angle).toFloat()
+            val sinA = sin(angle).toFloat()
+            Triple(
+              Offset(center.x + cosA * innerR, center.y + sinA * innerR),
+              Offset(center.x + cosA * outerR, center.y + sinA * outerR),
+              isMajor,
+            )
+          }
 
-    // 12 crisp hour indices
-    for (i in 0 until 12) {
-      val angle = (i * 30.0 - 90.0) * (PI / 180.0)
-      val isMajor = i % 3 == 0
-      val innerR = radius * (if (isMajor) 0.72f else 0.80f)
-      val outerR = radius * 0.88f
-      drawLine(
-        color = Color.White.copy(alpha = if (isMajor) 0.90f else 0.45f),
-        start = Offset(center.x + (cos(angle) * innerR).toFloat(), center.y + (sin(angle) * innerR).toFloat()),
-        end = Offset(center.x + (cos(angle) * outerR).toFloat(), center.y + (sin(angle) * outerR).toFloat()),
-        strokeWidth = if (isMajor) 2.dp.toPx() else 1.dp.toPx(),
-        cap = StrokeCap.Round,
-      )
-    }
+        val hourAngle = ((hours % 12 + minutes / 60f) * 30.0 - 90.0) * (PI / 180.0)
+        val hourLen = radius * 0.46f
+        val hourEnd =
+          Offset(center.x + (cos(hourAngle) * hourLen).toFloat(), center.y + (sin(hourAngle) * hourLen).toFloat())
 
-    // Hour hand
-    val hourAngle = ((hours % 12 + minutes / 60f) * 30.0 - 90.0) * (PI / 180.0)
-    val hourLen = radius * 0.46f
-    drawLine(
-      color = Color.White,
-      start = center,
-      end = Offset(center.x + (cos(hourAngle) * hourLen).toFloat(), center.y + (sin(hourAngle) * hourLen).toFloat()),
-      strokeWidth = 3.dp.toPx(),
-      cap = StrokeCap.Round,
-    )
+        val minAngle = (minutes * 6.0 - 90.0) * (PI / 180.0)
+        val minLen = radius * 0.68f
+        val minEnd =
+          Offset(center.x + (cos(minAngle) * minLen).toFloat(), center.y + (sin(minAngle) * minLen).toFloat())
 
-    // Minute hand
-    val minAngle = (minutes * 6.0 - 90.0) * (PI / 180.0)
-    val minLen = radius * 0.68f
-    drawLine(
-      color = Color.White.copy(alpha = 0.92f),
-      start = center,
-      end = Offset(center.x + (cos(minAngle) * minLen).toFloat(), center.y + (sin(minAngle) * minLen).toFloat()),
-      strokeWidth = 2.dp.toPx(),
-      cap = StrokeCap.Round,
-    )
-
-    // Accent center cap
-    drawCircle(
-      color = accentColor,
-      radius = 3.dp.toPx(),
-      center = center,
-    )
-    drawCircle(
-      color = Color.White,
-      radius = 1.2.dp.toPx(),
-      center = center,
-    )
-  }
+        onDrawBehind {
+          drawCircle(color = Color.Black.copy(alpha = 0.34f), radius = radius, center = center)
+          drawCircle(brush = bezelBrush, radius = radius - 1.5f, center = center, style = bezelStroke)
+          for ((start, end, isMajor) in tickLines) {
+            drawLine(
+              color = Color.White.copy(alpha = if (isMajor) 0.90f else 0.45f),
+              start = start,
+              end = end,
+              strokeWidth = if (isMajor) majorStroke else minorStroke,
+              cap = StrokeCap.Round,
+            )
+          }
+          drawLine(color = Color.White, start = center, end = hourEnd, strokeWidth = hourStroke, cap = StrokeCap.Round)
+          drawLine(color = Color.White.copy(alpha = 0.92f), start = center, end = minEnd, strokeWidth = minStroke, cap = StrokeCap.Round)
+          drawCircle(color = accentColor, radius = capRadius, center = center)
+          drawCircle(color = Color.White, radius = innerCapRadius, center = center)
+        }
+      },
+  )
 }

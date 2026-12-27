@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -338,11 +339,11 @@ fun LauncherRootScreen(
           remember(customFile, wallpaper.versionTimestamp) {
             ImageRequest.Builder(context)
               .data(customFile)
-              .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-              .size(1280)
+              .bitmapConfig(android.graphics.Bitmap.Config.ARGB_8888)
+              .size(coil.size.Size.ORIGINAL)
               .memoryCacheKey("shashwat_wp_${wallpaper.versionTimestamp}")
               .diskCacheKey("shashwat_wp_${wallpaper.versionTimestamp}")
-              .crossfade(true)
+              .crossfade(false)
               .build()
           }
         AsyncImage(
@@ -360,12 +361,15 @@ fun LauncherRootScreen(
       }
     }
 
-    // Fast GPU-composited dark alpha scrim (0.55f) when opening the App Drawer
+    // Fast GPU-composited dark scrim drawn only when opening/closing the App Drawer
     Box(
       modifier =
-        Modifier.fillMaxSize()
-          .graphicsLayer { alpha = drawerDimAlpha.value }
-          .background(Color.Black),
+        Modifier.fillMaxSize().drawBehind {
+          val a = drawerDimAlpha.value
+          if (a > 0.002f) {
+            drawRect(color = Color.Black, alpha = a)
+          }
+        },
     )
 
     // 2. Foreground Pager: Page 0 = Glance Feed, Page 1 = Home Screen
@@ -501,11 +505,9 @@ fun LauncherRootScreen(
           .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
             layout(placeable.width, placeable.height) {
-              // Keep subtree warm in memory; park off-screen when closed so zero touches are blocked
+              // Keep subtree composed in memory, and omit RenderNode placement when closed so GPU skips offscreen work
               if (isDrawerInteractive) {
                 placeable.placeRelative(0, 0)
-              } else {
-                placeable.placeRelative(0, constraints.maxHeight + 500)
               }
             }
           }

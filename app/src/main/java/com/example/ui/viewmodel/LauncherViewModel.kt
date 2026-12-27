@@ -34,6 +34,8 @@ import com.example.ui.theme.LauncherThemeMode
 import com.example.util.ContactMatch
 import com.example.util.ContactSearchHelper
 import com.example.util.DeviceResourceStats
+import com.example.util.IconPackManager
+import com.example.util.InstalledIconPack
 import com.example.util.LauncherShortcutHelper
 import com.example.util.LayoutBackupManager
 import com.example.util.ScreenTimeSummary
@@ -103,6 +105,8 @@ data class LauncherUiState(
   val screenTimeSummary: ScreenTimeSummary = ScreenTimeSummary(hasPermission = false),
   val customGreeting: String = "",
   val weather: WeatherState = WeatherState(),
+  val installedIconPacks: List<InstalledIconPack> = emptyList(),
+  val isLoadingIconPacks: Boolean = false,
   val snackbarMessage: String? = null,
 )
 
@@ -677,6 +681,7 @@ class LauncherViewModel(
   }
 
   fun openSettings(section: SettingsSection = SettingsSection.OVERVIEW) {
+    refreshInstalledIconPacks()
     _uiState.update {
       it.copy(
         isSettingsOpen = true,
@@ -688,6 +693,9 @@ class LauncherViewModel(
   }
 
   fun selectSettingsSection(section: SettingsSection) {
+    if (section == SettingsSection.HOME_LAYOUT || section == SettingsSection.THEME) {
+      refreshInstalledIconPacks()
+    }
     _uiState.update { it.copy(settingsSection = section) }
   }
 
@@ -887,6 +895,31 @@ class LauncherViewModel(
 
   fun setIconShape(shape: IconShapeOption) {
     viewModelScope.launch { preferencesRepository.setIconShape(shape) }
+  }
+
+  fun refreshInstalledIconPacks() {
+    if (_uiState.value.isLoadingIconPacks) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isLoadingIconPacks = true) }
+      val packs = IconPackManager.queryInstalledIconPacks(appContext)
+      _uiState.update { it.copy(installedIconPacks = packs, isLoadingIconPacks = false) }
+    }
+  }
+
+  fun setSelectedIconPack(packageName: String?) {
+    viewModelScope.launch {
+      preferencesRepository.setSelectedIconPack(packageName)
+      val label =
+        if (packageName.isNullOrBlank()) {
+          "Restored One UI 7 built-in icons."
+        } else {
+          val packName =
+            _uiState.value.installedIconPacks.firstOrNull { it.packageName == packageName }?.label
+              ?: packageName
+          "Applied $packName icon pack."
+        }
+      showSnackbar(label)
+    }
   }
 
   fun setShowAppLabels(show: Boolean) {

@@ -310,6 +310,7 @@ fun DockAppPickerDialog(
                 iconBitmap = app.icon,
                 edgeColorArgb = app.edgeColorArgb,
                 isLegacyIcon = app.isLegacyIcon,
+                hasIconPackOverride = app.hasIconPackOverride,
                 iconShape = iconShape,
                 iconSize = 44.dp,
                 showLabel = false,

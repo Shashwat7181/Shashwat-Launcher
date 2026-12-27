@@ -619,8 +619,22 @@ private fun loadBoundedPreviewBitmap(
             out.toByteArray()
           }
         existingFilePath != null -> {
-          val f = File(existingFilePath)
-          if (f.exists() && f.length() in 1L..(20L * 1024L * 1024L)) f.readBytes() else null
+          val baseFile = File(existingFilePath)
+          val masterSibling =
+            baseFile.parentFile?.let {
+              File(it, com.example.data.repository.WallpaperRepository.WALLPAPER_SOURCE_FILENAME)
+            }
+          val resolvedFile =
+            if (masterSibling != null && masterSibling.exists() && masterSibling.length() in 1L..(20L * 1024L * 1024L)) {
+              masterSibling
+            } else {
+              baseFile
+            }
+          if (resolvedFile.exists() && resolvedFile.length() in 1L..(20L * 1024L * 1024L)) {
+            resolvedFile.readBytes()
+          } else {
+            null
+          }
         }
         else -> null
       } ?: return null
@@ -630,14 +644,14 @@ private fun loadBoundedPreviewBitmap(
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
     var sample = 1
-    while (bounds.outWidth / sample > 1280 || bounds.outHeight / sample > 1280) {
+    while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) {
       sample *= 2
     }
 
     val decodeOpts =
       BitmapFactory.Options().apply {
         inSampleSize = sample.coerceAtLeast(1)
-        inPreferredConfig = Bitmap.Config.RGB_565
+        inPreferredConfig = Bitmap.Config.ARGB_8888
       }
     val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
 

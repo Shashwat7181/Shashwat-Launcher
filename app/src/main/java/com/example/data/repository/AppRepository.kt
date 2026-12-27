@@ -22,7 +22,10 @@ import com.example.data.model.AppCategory
 import com.example.data.model.AppInfo
 import com.example.data.model.AppUsageStat
 import com.example.util.AppLaunchAnimator
+import com.example.util.IconPackManager
+import com.example.util.LoadedIconPack
 import com.example.util.WallpaperColorExtractor
+import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,14 +36,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
  * Ultra-fast launcher app catalog repository using PackageManager launcher queries,
- * an LruCache for memory-efficient ImageBitmap icons, automatic PACKAGE_ADDED/REMOVED
- * refresh broadcasts, and DataStore-backed Recent & Frequent app tracking.
+ * an LruCache for memory-efficient ImageBitmap icons, third-party icon pack mapping,
+ * automatic PACKAGE_ADDED/REMOVED refresh broadcasts, and Recent & Frequent tracking.
  */
 class AppRepository(
   private val context: Context,
@@ -54,6 +58,7 @@ class AppRepository(
     val bitmap: ImageBitmap,
     val edgeColorArgb: Long,
     val isLegacyIcon: Boolean,
+    val hasIconPackOverride: Boolean,
   )
 
   private val iconCache =
@@ -67,6 +72,9 @@ class AppRepository(
   val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
 
   private var latestUsageStats: Map<String, AppUsageStat> = emptyMap()
+  @Volatile private var hasSyncedInitialPack = false
+  @Volatile private var activeIconPackPackage: String? = null
+  @Volatile private var loadedIconPack: LoadedIconPack? = null
   private var isReceiverRegistered = false
   private var packageReloadJob: Job? = null
 
@@ -81,6 +89,10 @@ class AppRepository(
             action == Intent.ACTION_PACKAGE_CHANGED)
         ) {
           evictPackageIcons(pkg)
+          if (pkg == activeIconPackPackage) {
+            iconCache.evictAll()
+            loadedIconPack = null
+          }
         }
         packageReloadJob?.cancel()
         packageReloadJob =
@@ -120,10 +132,55 @@ class AppRepository(
           }
         }
     }
+
+    scope.launch {
+      preferencesRepository.preferencesFlow
+        .map { it.selectedIconPackPackage }
+        .distinctUntilChanged()
+        .collect { nextPack ->
+          val changed = nextPack != activeIconPackPackage
+          activeIconPackPackage = nextPack
+          if (!hasSyncedInitialPack) {
+            hasSyncedInitialPack = true
+            if (_apps.value.isEmpty() || changed) {
+              reloadApps()
+            }
+          } else if (changed) {
+            loadedIconPack = null
+            iconCache.evictAll()
+            reloadApps()
+          }
+        }
+    }
   }
 
   suspend fun reloadApps() =
     withContext(Dispatchers.IO) {
+      if (!hasSyncedInitialPack) {
+        activeIconPackPackage =
+          try {
+            preferencesRepository.preferencesFlow.first().selectedIconPackPackage
+          } catch (_: Exception) {
+            null
+          }
+        hasSyncedInitialPack = true
+      }
+
+      val packPkg = activeIconPackPackage
+      val currentPack: LoadedIconPack? =
+        if (!packPkg.isNullOrBlank()) {
+          val existing = loadedIconPack
+          if (existing != null && existing.packageName == packPkg) {
+            existing
+          } else {
+            IconPackManager.loadIconPack(appContext, packPkg).also { loadedIconPack = it }
+          }
+        } else {
+          loadedIconPack = null
+          null
+        }
+
+      val dayOfMonth = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
       val launcherIntent =
         Intent(Intent.ACTION_MAIN).apply {
           addCategory(Intent.CATEGORY_LAUNCHER)
@@ -141,6 +198,7 @@ class AppRepository(
         }
 
       val pixelBuffer = IntArray(ICON_BITMAP_SIZE_PX * ICON_BITMAP_SIZE_PX)
+      val cachePrefix = packPkg ?: "builtin"
       val loaded =
         resolved
           .mapNotNull { info ->
@@ -149,7 +207,7 @@ class AppRepository(
             if (pkgName == appContext.packageName) return@mapNotNull null
 
             val activityName = activityInfo.name ?: return@mapNotNull null
-            val cacheKey = "$pkgName/$activityName"
+            val cacheKey = "$cachePrefix|$pkgName/$activityName"
             val label =
               try {
                 info.loadLabel(packageManager).toString().trim().ifEmpty { pkgName }
@@ -160,8 +218,16 @@ class AppRepository(
             val cachedIcon =
               iconCache.get(cacheKey)
                 ?: try {
-                  val drawable = info.loadIcon(packageManager)
-                  val loadedIcon = buildCachedIcon(drawable, ICON_BITMAP_SIZE_PX, pixelBuffer)
+                  val packDrawable = currentPack?.resolveDrawable(pkgName, activityName, dayOfMonth)
+                  val hasOverride = packDrawable != null
+                  val drawable = packDrawable ?: info.loadIcon(packageManager)
+                  val loadedIcon =
+                    buildCachedIcon(
+                      drawable = drawable,
+                      sizePx = ICON_BITMAP_SIZE_PX,
+                      pixelBuffer = pixelBuffer,
+                      hasIconPackOverride = hasOverride,
+                    )
                   iconCache.put(cacheKey, loadedIcon)
                   loadedIcon
                 } catch (_: Exception) {
@@ -181,6 +247,7 @@ class AppRepository(
               icon = cachedIcon?.bitmap,
               edgeColorArgb = cachedIcon?.edgeColorArgb,
               isLegacyIcon = cachedIcon?.isLegacyIcon ?: false,
+              hasIconPackOverride = cachedIcon?.hasIconPackOverride ?: false,
               isSystemApp = isSystem,
               category = category,
               launchCount = stat?.launchCount ?: 0,
@@ -305,15 +372,16 @@ class AppRepository(
   }
 
   private fun evictPackageIcons(packageName: String) {
-    val prefix = "$packageName/"
+    val needle = "|$packageName/"
     val snapshotKeys = iconCache.snapshot().keys
-    snapshotKeys.filter { it.startsWith(prefix) }.forEach { iconCache.remove(it) }
+    snapshotKeys.filter { it.contains(needle) || it.startsWith("$packageName/") }.forEach { iconCache.remove(it) }
   }
 
   private fun buildCachedIcon(
     drawable: Drawable,
     sizePx: Int,
     pixelBuffer: IntArray,
+    hasIconPackOverride: Boolean = false,
   ): CachedIcon {
     val tempArgb = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(tempArgb)
@@ -370,6 +438,7 @@ class AppRepository(
       bitmap = finalBitmap.asImageBitmap(),
       edgeColorArgb = edgeColor,
       isLegacyIcon = isLegacy,
+      hasIconPackOverride = hasIconPackOverride,
     )
   }
 
@@ -416,7 +485,7 @@ class AppRepository(
   }
 
   companion object {
-    private const val ICON_BITMAP_SIZE_PX = 72
-    private const val ICON_CACHE_MAX_BYTES = 4 * 1024 * 1024 // 4 MB cap for low-RAM devices
+    private const val ICON_BITMAP_SIZE_PX = 96
+    private const val ICON_CACHE_MAX_BYTES = 6 * 1024 * 1024 // 6 MB cap for low-RAM devices
   }
 }

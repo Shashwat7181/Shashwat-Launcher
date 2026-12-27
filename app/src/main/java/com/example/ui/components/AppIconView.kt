@@ -173,6 +173,7 @@ fun AppIconView(
   iconBitmap: ImageBitmap? = null,
   edgeColorArgb: Long? = null,
   isLegacyIcon: Boolean = false,
+  hasIconPackOverride: Boolean = false,
   showElevationShadow: Boolean = false,
   iconShape: IconShapeOption = IconShapeOption.SQUIRCLE,
   iconSize: Dp = 52.dp,
@@ -190,9 +191,14 @@ fun AppIconView(
 ) {
   val acrylic = FluentTheme.acrylic
   val clampedSize = iconSize.coerceIn(44.dp, 64.dp)
-  val isCircularChrome = remember(packageName, label) { isCircularPreferredIcon(packageName, label) }
+  val isCircularChrome =
+    remember(packageName, label, hasIconPackOverride) {
+      !hasIconPackOverride && isCircularPreferredIcon(packageName, label)
+    }
   val systemIconType =
-    remember(packageName, label) { resolveOneUiSystemIcon(packageName, label) }
+    remember(packageName, label, hasIconPackOverride) {
+      if (hasIconPackOverride) null else resolveOneUiSystemIcon(packageName, label)
+    }
   val maskShape = if (isCircularChrome) CircleShape else iconShape.toComposeShape()
   val density = LocalDensity.current
   val targetPx = remember(clampedSize, density) { with(density) { clampedSize.roundToPx() } }
@@ -324,7 +330,12 @@ fun AppIconView(
               contentScale = ContentScale.Fit,
             )
           } else {
-            val adaptiveZoom = if (isCircularChrome) 1.36f else 1.32f
+            val adaptiveZoom =
+              when {
+                hasIconPackOverride -> 1.08f
+                isCircularChrome -> 1.36f
+                else -> 1.32f
+              }
             Image(
               bitmap = resolvedBitmap,
               contentDescription = null,

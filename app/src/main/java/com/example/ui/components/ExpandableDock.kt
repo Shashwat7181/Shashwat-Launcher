@@ -52,7 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -122,24 +122,28 @@ fun ExpandableDock(
         .padding(horizontal = 12.dp)
         .navigationBarsPadding()
         .padding(bottom = 8.dp)
-        .drawBehind {
-          // Grounded ambient shadow floating beneath the Windows 11 Mica dock
+        .drawWithCache {
           val shadowCenter = Offset(size.width * 0.5f, size.height * 0.92f)
           val shadowRadius = (size.width * 0.54f).coerceAtLeast(100f)
-          drawOval(
-            brush =
-              Brush.radialGradient(
-                colors =
-                  listOf(
-                    Color.Black.copy(alpha = if (acrylic.isLight) 0.24f else 0.44f),
-                    Color.Transparent,
-                  ),
-                center = shadowCenter,
-                radius = shadowRadius,
-              ),
-            topLeft = Offset(size.width * 0.04f, size.height * 0.54f),
-            size = androidx.compose.ui.geometry.Size(size.width * 0.92f, size.height * 0.56f),
-          )
+          val shadowBrush =
+            Brush.radialGradient(
+              colors =
+                listOf(
+                  Color.Black.copy(alpha = if (acrylic.isLight) 0.24f else 0.44f),
+                  Color.Transparent,
+                ),
+              center = shadowCenter,
+              radius = shadowRadius,
+            )
+          val ovalTopLeft = Offset(size.width * 0.04f, size.height * 0.54f)
+          val ovalSize = androidx.compose.ui.geometry.Size(size.width * 0.92f, size.height * 0.56f)
+          onDrawBehind {
+            drawOval(
+              brush = shadowBrush,
+              topLeft = ovalTopLeft,
+              size = ovalSize,
+            )
+          }
         },
   ) {
     FluentGlassSurface(
@@ -245,6 +249,7 @@ fun ExpandableDock(
               iconBitmap = app.icon,
               edgeColorArgb = app.edgeColorArgb,
               isLegacyIcon = app.isLegacyIcon,
+              hasIconPackOverride = app.hasIconPackOverride,
               showElevationShadow = true,
               iconShape = iconShape,
               iconSize = dockIconSize,
@@ -326,6 +331,7 @@ fun ExpandableDock(
                     iconBitmap = app.icon,
                     edgeColorArgb = app.edgeColorArgb,
                     isLegacyIcon = app.isLegacyIcon,
+                    hasIconPackOverride = app.hasIconPackOverride,
                     showElevationShadow = true,
                     iconShape = iconShape,
                     iconSize = (dockIconSize - 4.dp).coerceIn(44.dp, 50.dp),
