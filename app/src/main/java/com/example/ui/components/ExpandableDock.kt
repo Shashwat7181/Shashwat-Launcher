@@ -61,8 +61,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -112,7 +113,7 @@ fun ExpandableDock(
   val haptics = LocalHapticFeedback.current
   val dockIconSize = (iconSize - 2.dp).coerceIn(44.dp, 54.dp)
   var dragAccumulator by remember { mutableFloatStateOf(0f) }
-  val dockIconBounds = remember { mutableMapOf<String, Rect>() }
+  val dockIconCoords = remember { mutableMapOf<String, LayoutCoordinates>() }
 
   Box(
     modifier =
@@ -256,15 +257,16 @@ fun ExpandableDock(
               onLongClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 if (onAppLongClickWithBounds != null) {
-                  onAppLongClickWithBounds(app, dockIconBounds["p:${app.packageName}"])
+                  val bounds = dockIconCoords["p:${app.packageName}"]?.takeIf { it.isAttached }?.boundsInRoot()
+                  onAppLongClickWithBounds(app, bounds)
                 } else {
                   onAppLongClick(app)
                 }
               },
               modifier =
                 Modifier.weight(1f)
-                  .onGloballyPositioned { coords ->
-                    dockIconBounds["p:${app.packageName}"] = coords.boundsInRoot()
+                  .onPlaced { coords ->
+                    dockIconCoords["p:${app.packageName}"] = coords
                   }
                   .pointerInput(app.packageName, hasShortcut) {
                   if (!hasShortcut) return@pointerInput
@@ -336,14 +338,15 @@ fun ExpandableDock(
                     onLongClick = {
                       haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                       if (onAppLongClickWithBounds != null) {
-                        onAppLongClickWithBounds(app, dockIconBounds["s:${app.packageName}"])
+                        val bounds = dockIconCoords["s:${app.packageName}"]?.takeIf { it.isAttached }?.boundsInRoot()
+                        onAppLongClickWithBounds(app, bounds)
                       } else {
                         onAppLongClick(app)
                       }
                     },
                     modifier =
-                      Modifier.weight(1f).onGloballyPositioned { coords ->
-                        dockIconBounds["s:${app.packageName}"] = coords.boundsInRoot()
+                      Modifier.weight(1f).onPlaced { coords ->
+                        dockIconCoords["s:${app.packageName}"] = coords
                       },
                   )
                 }

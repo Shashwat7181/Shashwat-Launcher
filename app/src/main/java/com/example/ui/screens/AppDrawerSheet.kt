@@ -135,6 +135,7 @@ import com.example.util.MathEvaluator
 import com.example.util.SystemControls
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val ALPHABET = ('A'..'Z').map { it.toString() } + "#"
@@ -281,6 +282,7 @@ fun AppDrawerSheet(
   LaunchedEffect(isOpen, state.focusSearchOnOpen) {
     if (isOpen && state.focusSearchOnOpen) {
       isSearchFocused = true
+      delay(80L)
       focusRequester.requestFocus()
       keyboardController?.show()
     } else if (!isOpen) {
@@ -288,9 +290,11 @@ fun AppDrawerSheet(
       activeContextApp = null
       activeContextAnchor = null
       activeScrubLetter = null
-      isSearchFocused = false
-      focusManager.clearFocus(force = true)
-      keyboardController?.hide()
+      if (isSearchFocused || state.searchQuery.isNotEmpty()) {
+        isSearchFocused = false
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+      }
     }
   }
 
@@ -343,19 +347,23 @@ fun AppDrawerSheet(
         cancelPullAnim()
         activePullAnimJob =
           scope.launch {
-            animate(
-              initialValue = currentOffset,
-              targetValue = drawerHeightPx.coerceAtLeast(currentOffset + 1f),
-              initialVelocity = velocityY.coerceAtLeast(0f),
-              animationSpec =
-                spring(
-                  dampingRatio = 0.85f,
-                  stiffness = Spring.StiffnessMedium,
-                ),
-            ) { value, _ ->
-              pullOffsetPx.floatValue = value
+            try {
+              animate(
+                initialValue = currentOffset,
+                targetValue = drawerHeightPx.coerceAtLeast(currentOffset + 1f),
+                initialVelocity = velocityY.coerceAtLeast(0f),
+                animationSpec =
+                  spring(
+                    dampingRatio = 0.85f,
+                    stiffness = Spring.StiffnessMedium,
+                  ),
+              ) { value, _ ->
+                pullOffsetPx.floatValue = value
+              }
+              onDismissImmediate()
+            } finally {
+              isDismissing = false
             }
-            onDismissImmediate()
           }
       } else if (currentOffset > 0f) {
         cancelPullAnim()
@@ -484,7 +492,10 @@ fun AppDrawerSheet(
       surfaceColorOverride = if (acrylic.isLight) Color(0xF0FFFFFF) else Color(0xF0161616),
     ) {
       Column(
-        modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
+        modifier =
+          Modifier.fillMaxSize()
+            .navigationBarsPadding()
+            .then(if (isOpen) Modifier.imePadding() else Modifier),
       ) {
         // Dedicated draggable top header (handle + search bar) always pulls sheet down
         Column(modifier = Modifier.fillMaxWidth().then(headerDragModifier)) {

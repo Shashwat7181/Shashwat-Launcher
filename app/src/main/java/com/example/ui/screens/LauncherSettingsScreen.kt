@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Dock
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
@@ -101,6 +102,7 @@ fun LauncherSettingsScreen(
   state: LauncherUiState,
   viewModel: LauncherViewModel,
   onPickWallpaper: () -> Unit,
+  onCustomizeCurrentWallpaper: () -> Unit = {},
   onExportBackup: () -> Unit,
   onImportBackup: () -> Unit,
   onRequestDefaultLauncher: () -> Unit,
@@ -529,6 +531,19 @@ fun LauncherSettingsScreen(
                     }
 
                     if (state.wallpaper.hasCustomWallpaper) {
+                      OutlinedButton(
+                        onClick = onCustomizeCurrentWallpaper,
+                        shape = FluentPillShape,
+                        modifier =
+                          Modifier.fillMaxWidth()
+                            .sizeIn(minHeight = 50.dp)
+                            .testTag("wallpaper_crop_current_button"),
+                      ) {
+                        Icon(Icons.Rounded.Crop, null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Crop & Customize Current Wallpaper")
+                      }
+
                       TextButton(
                         onClick = { viewModel.clearWallpaper() },
                         modifier =

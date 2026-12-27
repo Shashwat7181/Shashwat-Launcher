@@ -31,9 +31,12 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -98,6 +101,8 @@ class LauncherPreferencesRepository(
         }
       }
       .map { prefs -> prefs.toLauncherPreferences() }
+      .distinctUntilChanged()
+      .flowOn(Dispatchers.Default)
 
   private fun Preferences.toLauncherPreferences(): LauncherPreferences {
     val themeMode =

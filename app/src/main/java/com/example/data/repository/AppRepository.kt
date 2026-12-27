@@ -25,11 +25,15 @@ import com.example.util.AppLaunchAnimator
 import com.example.util.WallpaperColorExtractor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -64,6 +68,7 @@ class AppRepository(
 
   private var latestUsageStats: Map<String, AppUsageStat> = emptyMap()
   private var isReceiverRegistered = false
+  private var packageReloadJob: Job? = null
 
   private val packageChangeReceiver =
     object : BroadcastReceiver() {
@@ -77,27 +82,43 @@ class AppRepository(
         ) {
           evictPackageIcons(pkg)
         }
-        scope.launch { reloadApps() }
+        packageReloadJob?.cancel()
+        packageReloadJob =
+          scope.launch {
+            delay(350L)
+            reloadApps()
+          }
       }
     }
 
   init {
     registerPackageReceiver()
     scope.launch {
-      preferencesRepository.preferencesFlow.collect { prefs ->
-        latestUsageStats = prefs.appUsageStats
-        val current = _apps.value
-        if (current.isNotEmpty()) {
-          _apps.value =
-            current.map { app ->
-              val stat = latestUsageStats[app.packageName]
-              app.copy(
-                launchCount = stat?.launchCount ?: 0,
-                lastOpenedMillis = stat?.lastOpenedMillis ?: 0L,
-              )
+      preferencesRepository.preferencesFlow
+        .map { it.appUsageStats }
+        .distinctUntilChanged()
+        .collect { stats ->
+          latestUsageStats = stats
+          val current = _apps.value
+          if (current.isNotEmpty()) {
+            var changed = false
+            val updated =
+              current.map { app ->
+                val stat = stats[app.packageName]
+                val nextCount = stat?.launchCount ?: 0
+                val nextLast = stat?.lastOpenedMillis ?: 0L
+                if (app.launchCount != nextCount || app.lastOpenedMillis != nextLast) {
+                  changed = true
+                  app.copy(launchCount = nextCount, lastOpenedMillis = nextLast)
+                } else {
+                  app
+                }
+              }
+            if (changed) {
+              _apps.value = updated
             }
+          }
         }
-      }
     }
   }
 

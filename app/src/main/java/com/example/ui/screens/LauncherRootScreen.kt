@@ -47,6 +47,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -54,6 +55,7 @@ import com.example.data.model.WidgetSizePreset
 import com.example.ui.components.AodSleepOverlay
 import com.example.ui.components.DefaultWallpaperCanvas
 import com.example.ui.components.HiddenAppsVaultDialog
+import com.example.ui.components.WallpaperCropEditorDialog
 import com.example.ui.components.WidgetPickerSheet
 import com.example.ui.viewmodel.LauncherUiState
 import com.example.ui.viewmodel.LauncherViewModel
@@ -93,13 +95,17 @@ fun LauncherRootScreen(
     onDispose { AppLaunchAnimator.clearHostView(hostView) }
   }
 
-  // Zero-permission Android Photo Picker (never calls WallpaperManager or requests storage perms)
+  var pendingCropSourceUri by remember { mutableStateOf<Uri?>(null) }
+  var pendingCropExistingPath by remember { mutableStateOf<String?>(null) }
+
+  // Zero-permission Android Photo Picker (opens interactive crop & customize editor before applying)
   val photoPickerLauncher =
     rememberLauncherForActivityResult(
       contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
       if (uri != null) {
-        viewModel.saveWallpaperFromUri(uri)
+        pendingCropExistingPath = null
+        pendingCropSourceUri = uri
       }
     }
 
@@ -253,6 +259,10 @@ fun LauncherRootScreen(
   // Always keep Back inside the launcher and return smoothly to Center Home Screen
   BackHandler(enabled = true) {
     when {
+      pendingCropSourceUri != null || pendingCropExistingPath != null -> {
+        pendingCropSourceUri = null
+        pendingCropExistingPath = null
+      }
       state.isSleepModeActive -> viewModel.exitSleepMode()
       state.isWidgetPickerOpen -> viewModel.closeWidgetPicker()
       state.isVaultDialogOpen -> viewModel.closeVaultDialog()
@@ -502,7 +512,6 @@ fun LauncherRootScreen(
           .graphicsLayer {
             val progress = drawerOpenProgress.value.coerceIn(0f, 1f)
             translationY = (1f - progress) * drawerContainerHeightHolder[0]
-            alpha = (progress * 5f).coerceIn(0f, 1f)
           },
     ) {
       AppDrawerSheet(
@@ -549,6 +558,13 @@ fun LauncherRootScreen(
         state = state,
         viewModel = viewModel,
         onPickWallpaper = launchWallpaperPicker,
+        onCustomizeCurrentWallpaper = {
+          val path = state.wallpaper.filePath
+          if (!path.isNullOrBlank()) {
+            pendingCropSourceUri = null
+            pendingCropExistingPath = path
+          }
+        },
         onExportBackup = {
           exportBackupLauncher.launch("shashwat_launcher_backup.json")
         },
@@ -614,6 +630,33 @@ fun LauncherRootScreen(
         isCharging = state.isCharging,
         restoreStatusBar = state.preferences.showStatusBar,
         onWake = viewModel::exitSleepMode,
+      )
+    }
+
+    // 8. Interactive Wallpaper Crop & Customize Editor
+    if (pendingCropSourceUri != null || pendingCropExistingPath != null) {
+      WallpaperCropEditorDialog(
+        sourceUri = pendingCropSourceUri,
+        existingFilePath = pendingCropExistingPath,
+        initialDimOpacity = state.preferences.wallpaperDimOpacity,
+        initialAutoTint = state.preferences.autoWallpaperTint,
+        onApply = { cropSpec, dimOpacity, autoTint ->
+          val uri = pendingCropSourceUri
+          val existing = pendingCropExistingPath
+          pendingCropSourceUri = null
+          pendingCropExistingPath = null
+          viewModel.applyCustomizedWallpaper(
+            uri = uri,
+            existingFilePath = existing,
+            cropSpec = cropSpec,
+            dimOpacity = dimOpacity,
+            autoWallpaperTint = autoTint,
+          )
+        },
+        onDismiss = {
+          pendingCropSourceUri = null
+          pendingCropExistingPath = null
+        },
       )
     }
   }

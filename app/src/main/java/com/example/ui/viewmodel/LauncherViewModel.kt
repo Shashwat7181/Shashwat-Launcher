@@ -25,7 +25,9 @@ import com.example.data.model.WeatherState
 import com.example.data.model.WidgetSizePreset
 import com.example.data.repository.AppRepository
 import com.example.data.repository.LauncherPreferencesRepository
+import com.example.data.repository.WallpaperCropSpec
 import com.example.data.repository.WallpaperRepository
+import java.io.File
 import com.example.data.repository.WeatherRepository
 import com.example.ui.components.IconShapeOption
 import com.example.ui.theme.LauncherThemeMode
@@ -38,12 +40,15 @@ import com.example.util.ScreenTimeSummary
 import com.example.util.SystemControls
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class DrawerSortMode(val displayName: String) {
   A_TO_Z("Sort A–Z"),
@@ -119,6 +124,7 @@ class LauncherViewModel(
   private var hasSeededDefaults = false
   private var hasLoadedInitialWeather = false
   @Volatile private var lastHeavyStatsRefreshMs = 0L
+  private var contactSearchJob: Job? = null
 
   init {
     refreshSystemSnapshot(force = true)
@@ -153,33 +159,60 @@ class LauncherViewModel(
           )
         }
 
-        val appByPackage = apps.associateBy { it.packageName }
-        val hiddenSet = prefs.hiddenApps
-        val nonHidden = apps.filter { it.packageName !in hiddenSet }
-        val hiddenItems = apps.filter { it.packageName in hiddenSet }
-        val recent = appRepository.getRecentApps(apps, hiddenSet, limit = 5)
-        val frequent =
-          appRepository.getFrequentApps(apps, hiddenSet, limit = 8).ifEmpty {
-            nonHidden.take(8)
+        val currentSnapshot = _uiState.value
+        val computed =
+          withContext(Dispatchers.Default) {
+            val appByPackage = apps.associateBy { it.packageName }
+            val hiddenSet = prefs.hiddenApps
+            val nonHidden = apps.filter { it.packageName !in hiddenSet }
+            val hiddenItems = apps.filter { it.packageName in hiddenSet }
+            val recent = appRepository.getRecentApps(apps, hiddenSet, limit = 5)
+            val frequent =
+              appRepository.getFrequentApps(apps, hiddenSet, limit = 8).ifEmpty {
+                nonHidden.take(8)
+              }
+
+            val resolvedDock =
+              prefs.dockApps
+                .mapNotNull { pkg -> appByPackage[pkg] }
+                .filter { it.packageName !in hiddenSet }
+                .ifEmpty { pickDefaultDockApps(nonHidden) }
+
+            val primaryDock = resolvedDock.take(5)
+            val secondaryDock = resolvedDock.drop(5).take(5)
+            val filtered =
+              filterAndSortApps(
+                nonHidden,
+                currentSnapshot.searchQuery,
+                currentSnapshot.selectedCategory,
+                currentSnapshot.sortMode,
+              )
+            ComputedUiSlice(
+              nonHidden = nonHidden,
+              hiddenItems = hiddenItems,
+              recent = recent,
+              frequent = frequent,
+              primaryDock = primaryDock,
+              secondaryDock = secondaryDock,
+              filtered = filtered,
+            )
           }
 
-        val resolvedDock =
-          prefs.dockApps
-            .mapNotNull { pkg -> appByPackage[pkg] }
-            .filter { it.packageName !in hiddenSet }
-            .ifEmpty { pickDefaultDockApps(nonHidden) }
-
-        val primaryDock = resolvedDock.take(5)
-        val secondaryDock = resolvedDock.drop(5).take(5)
-
         _uiState.update { current ->
-          val filtered =
-            filterAndSortApps(
-              nonHidden,
-              current.searchQuery,
-              current.selectedCategory,
-              current.sortMode,
-            )
+          val finalVisible =
+            if (current.searchQuery == currentSnapshot.searchQuery &&
+              current.selectedCategory == currentSnapshot.selectedCategory &&
+              current.sortMode == currentSnapshot.sortMode
+            ) {
+              computed.filtered
+            } else {
+              filterAndSortApps(
+                computed.nonHidden,
+                current.searchQuery,
+                current.selectedCategory,
+                current.sortMode,
+              )
+            }
           current.copy(
             preferences = prefs,
             wallpaper =
@@ -190,18 +223,28 @@ class LauncherViewModel(
                 dominantColorArgb = wallpaper.dominantColorArgb ?: prefs.wallpaperDominantColorArgb,
               ),
             allApps = apps,
-            visibleApps = filtered,
-            hiddenAppItems = hiddenItems,
-            recentApps = recent,
-            frequentApps = frequent,
-            primaryDockApps = primaryDock,
-            secondaryDockApps = secondaryDock,
+            visibleApps = finalVisible,
+            hiddenAppItems = computed.hiddenItems,
+            recentApps = computed.recent,
+            frequentApps = computed.frequent,
+            primaryDockApps = computed.primaryDock,
+            secondaryDockApps = computed.secondaryDock,
           )
         }
         refreshPinnedShortcutIcons(prefs.pinnedShortcuts)
       }
     }
   }
+
+  private data class ComputedUiSlice(
+    val nonHidden: List<AppInfo>,
+    val hiddenItems: List<AppInfo>,
+    val recent: List<AppInfo>,
+    val frequent: List<AppInfo>,
+    val primaryDock: List<AppInfo>,
+    val secondaryDock: List<AppInfo>,
+    val filtered: List<AppInfo>,
+  )
 
   private fun refreshPinnedShortcutIcons(shortcuts: List<PinnedShortcut>) {
     if (shortcuts.isEmpty()) return
@@ -414,15 +457,22 @@ class LauncherViewModel(
         visibleApps = filterAndSortApps(nonHidden, query, current.selectedCategory, current.sortMode),
       )
     }
-    viewModelScope.launch {
-      val matches = ContactSearchHelper.searchContacts(appContext, query, limit = 3)
-      _uiState.update {
-        it.copy(
-          contactMatches = matches,
-          hasContactsPermission = ContactSearchHelper.hasContactsPermission(appContext),
-        )
-      }
+    contactSearchJob?.cancel()
+    if (query.trim().length < 2) {
+      _uiState.update { it.copy(contactMatches = emptyList()) }
+      return
     }
+    contactSearchJob =
+      viewModelScope.launch {
+        delay(120L)
+        val matches = ContactSearchHelper.searchContacts(appContext, query, limit = 3)
+        _uiState.update {
+          it.copy(
+            contactMatches = matches,
+            hasContactsPermission = ContactSearchHelper.hasContactsPermission(appContext),
+          )
+        }
+      }
   }
 
   fun selectCategory(category: AppCategory) {
@@ -748,6 +798,30 @@ class LauncherViewModel(
       wallpaperRepository.saveWallpaperFromUri(uri)
         .onSuccess { showSnackbar("Custom wallpaper applied.") }
         .onFailure { showSnackbar(it.message ?: "Could not load selected photo.") }
+    }
+  }
+
+  fun applyCustomizedWallpaper(
+    uri: Uri?,
+    existingFilePath: String?,
+    cropSpec: WallpaperCropSpec,
+    dimOpacity: Float,
+    autoWallpaperTint: Boolean,
+  ) {
+    viewModelScope.launch {
+      wallpaperRepository.setDimOpacity(dimOpacity)
+      preferencesRepository.setAutoWallpaperTint(autoWallpaperTint)
+      val existingFile = existingFilePath?.let { File(it) }?.takeIf { it.exists() }
+      val keepAttribution =
+        if (uri == null) _uiState.value.wallpaper.attribution else null
+      wallpaperRepository.saveWallpaperWithCrop(
+        uri = uri,
+        existingFile = existingFile,
+        cropSpec = cropSpec,
+        attributionOverride = keepAttribution,
+      )
+        .onSuccess { showSnackbar("Wallpaper cropped & applied.") }
+        .onFailure { showSnackbar(it.message ?: "Could not apply cropped wallpaper.") }
     }
   }
 

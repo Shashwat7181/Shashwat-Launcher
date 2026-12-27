@@ -23,6 +23,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+data class WallpaperCropSpec(
+  val leftNorm: Float = 0f,
+  val topNorm: Float = 0f,
+  val rightNorm: Float = 1f,
+  val bottomNorm: Float = 1f,
+  val rotationDegrees: Int = 0,
+  val flipHorizontal: Boolean = false,
+)
+
 /**
  * Zero-permission custom wallpaper engine for Shashwat Launcher.
  *
@@ -84,13 +93,32 @@ class WallpaperRepository(
    * screen dimensions to avoid OutOfMemoryError on low-RAM devices.
    */
   suspend fun saveWallpaperFromUri(uri: Uri): Result<String> =
+    saveWallpaperWithCrop(uri = uri, existingFile = null, cropSpec = WallpaperCropSpec())
+
+  /**
+   * Processes a photo URI or existing wallpaper file with user crop bounds, rotation,
+   * and horizontal flip. Decodes bounded memory on Dispatchers.IO, crops to the exact
+   * visible rectangle, and saves a crisp 720p RGB_565 JPEG to internal storage.
+   */
+  suspend fun saveWallpaperWithCrop(
+    uri: Uri?,
+    existingFile: File?,
+    cropSpec: WallpaperCropSpec,
+    attributionOverride: String? = null,
+  ): Result<String> =
     withContext(Dispatchers.IO) {
       _wallpaperState.update { it.copy(isLoading = true, errorMessage = null) }
       runCatching {
-        val rawBytes = readUriBytesBounded(uri)
-        saveDownsampledJpeg(rawBytes)
+        val rawBytes =
+          when {
+            uri != null -> readUriBytesBounded(uri)
+            existingFile != null && existingFile.exists() -> existingFile.readBytes()
+            else -> throw IllegalStateException("No wallpaper source selected.")
+          }
+        saveDownsampledJpeg(rawBytes, cropSpec)
         val dominantColor = WallpaperColorExtractor.extractDominantColor(wallpaperFile)
-        preferencesRepository.setWallpaperAttribution(null)
+        val finalAttribution = if (uri != null) null else attributionOverride
+        preferencesRepository.setWallpaperAttribution(finalAttribution)
         preferencesRepository.setWallpaperDominantColorArgb(dominantColor)
         val timestamp = System.currentTimeMillis()
         _wallpaperState.update {
@@ -98,7 +126,7 @@ class WallpaperRepository(
             filePath = wallpaperFile.absolutePath,
             versionTimestamp = timestamp,
             isLoading = false,
-            attribution = null,
+            attribution = finalAttribution,
             errorMessage = null,
             dominantColorArgb = dominantColor,
           )
@@ -253,7 +281,10 @@ class WallpaperRepository(
     return output.toByteArray()
   }
 
-  private fun saveDownsampledJpeg(sourceBytes: ByteArray) {
+  private fun saveDownsampledJpeg(
+    sourceBytes: ByteArray,
+    cropSpec: WallpaperCropSpec = WallpaperCropSpec(),
+  ) {
     val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size, boundsOptions)
 
@@ -261,9 +292,17 @@ class WallpaperRepository(
       "Selected file is not a valid image."
     }
 
+    val cropSpanW = (cropSpec.rightNorm - cropSpec.leftNorm).coerceIn(0.15f, 1f)
+    val cropSpanH = (cropSpec.bottomNorm - cropSpec.topNorm).coerceIn(0.15f, 1f)
+    val zoomBoost = (1f / minOf(cropSpanW, cropSpanH)).coerceIn(1f, 2.2f)
+
     val isLandscape = boundsOptions.outWidth > boundsOptions.outHeight
-    val targetWidth = if (isLandscape) MAX_WALLPAPER_DIMENSION else TARGET_WALLPAPER_SHORT_SIDE
-    val targetHeight = if (isLandscape) TARGET_WALLPAPER_SHORT_SIDE else MAX_WALLPAPER_DIMENSION
+    val targetWidth =
+      ((if (isLandscape) MAX_WALLPAPER_DIMENSION else TARGET_WALLPAPER_SHORT_SIDE) * zoomBoost)
+        .toInt()
+    val targetHeight =
+      ((if (isLandscape) TARGET_WALLPAPER_SHORT_SIDE else MAX_WALLPAPER_DIMENSION) * zoomBoost)
+        .toInt()
 
     val decodeOptions =
       BitmapFactory.Options().apply {
@@ -280,6 +319,40 @@ class WallpaperRepository(
       if (rotated !== bitmap) {
         bitmap.recycle()
         bitmap = rotated
+      }
+
+      val normalizedRot = ((cropSpec.rotationDegrees % 360) + 360) % 360
+      if (normalizedRot != 0 || cropSpec.flipHorizontal) {
+        val userMatrix = Matrix()
+        if (cropSpec.flipHorizontal) {
+          userMatrix.postScale(-1f, 1f)
+        }
+        if (normalizedRot != 0) {
+          userMatrix.postRotate(normalizedRot.toFloat())
+        }
+        val transformed =
+          Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, userMatrix, true)
+        if (transformed !== bitmap) {
+          bitmap.recycle()
+          bitmap = transformed
+        }
+      }
+
+      val leftNorm = cropSpec.leftNorm.coerceIn(0f, 0.95f)
+      val topNorm = cropSpec.topNorm.coerceIn(0f, 0.95f)
+      val rightNorm = cropSpec.rightNorm.coerceIn(leftNorm + 0.05f, 1f)
+      val bottomNorm = cropSpec.bottomNorm.coerceIn(topNorm + 0.05f, 1f)
+      val hasCrop = leftNorm > 0.002f || topNorm > 0.002f || rightNorm < 0.998f || bottomNorm < 0.998f
+      if (hasCrop) {
+        val cropX = (leftNorm * bitmap.width).toInt().coerceIn(0, (bitmap.width - 2).coerceAtLeast(0))
+        val cropY = (topNorm * bitmap.height).toInt().coerceIn(0, (bitmap.height - 2).coerceAtLeast(0))
+        val cropW = ((rightNorm - leftNorm) * bitmap.width).toInt().coerceIn(1, bitmap.width - cropX)
+        val cropH = ((bottomNorm - topNorm) * bitmap.height).toInt().coerceIn(1, bitmap.height - cropY)
+        val cropped = Bitmap.createBitmap(bitmap, cropX, cropY, cropW, cropH)
+        if (cropped !== bitmap) {
+          bitmap.recycle()
+          bitmap = cropped
+        }
       }
 
       val currentMax = maxOf(bitmap.width, bitmap.height)

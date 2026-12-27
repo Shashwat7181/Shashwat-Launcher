@@ -32,11 +32,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -124,7 +121,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.IntOffset
 import com.example.util.AppLaunchAnimator
@@ -240,12 +237,13 @@ fun HomeWorkspacePage(
   val slotBounds = remember { mutableMapOf<String, Rect>() }
   var homeBoxTopLeftInRoot by remember { mutableStateOf(Offset.Zero) }
   var dockBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
-  var searchPillBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
   var widgetsColumnBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
   var activeIconPointerDown by remember { mutableStateOf(false) }
   var heldPkg by remember { mutableStateOf<String?>(null) }
   var draggingPkg by remember { mutableStateOf<String?>(null) }
   var snappingBackPkg by remember { mutableStateOf<String?>(null) }
+  var activeDragX by remember { mutableFloatStateOf(0f) }
+  var activeDragY by remember { mutableFloatStateOf(0f) }
   val dragOffsetX = remember { Animatable(0f) }
   val dragOffsetY = remember { Animatable(0f) }
   var hoverTargetKey by remember { mutableStateOf<String?>(null) }
@@ -275,14 +273,13 @@ fun HomeWorkspacePage(
   val currentActiveFolder by rememberUpdatedState(activeFolder)
   val currentHomeTopLeft by rememberUpdatedState(homeBoxTopLeftInRoot)
   val currentDockBounds by rememberUpdatedState(dockBoundsInRoot)
-  val currentSearchPillBounds by rememberUpdatedState(searchPillBoundsInRoot)
   val currentWidgetsBounds by rememberUpdatedState(widgetsColumnBoundsInRoot)
 
   Box(
     modifier =
       modifier
         .fillMaxSize()
-        .onGloballyPositioned { coords ->
+        .onPlaced { coords ->
           val rootRect = coords.boundsInRoot()
           homeBoxTopLeftInRoot = rootRect.topLeft
           rootCenterInRoot = rootRect.center
@@ -300,7 +297,6 @@ fun HomeWorkspacePage(
               val overInteractiveItem =
                 slotBounds.values.any { it.contains(rootTap) } ||
                   (currentDockBounds?.contains(rootTap) == true) ||
-                  (currentSearchPillBounds?.contains(rootTap) == true) ||
                   (currentWidgetsBounds?.contains(rootTap) == true)
               val busyWithItem =
                 currentIconPointerDown ||
@@ -423,7 +419,7 @@ fun HomeWorkspacePage(
           Column(
             modifier =
               Modifier.fillMaxWidth()
-                .onGloballyPositioned { widgetsColumnBoundsInRoot = it.boundsInRoot() }
+                .onPlaced { widgetsColumnBoundsInRoot = it.boundsInRoot() }
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
@@ -507,7 +503,7 @@ fun HomeWorkspacePage(
                       Box(
                         modifier =
                           Modifier.weight(1f)
-                            .onGloballyPositioned { coords ->
+                            .onPlaced { coords ->
                               slotBounds["folder:${item.id}"] = coords.boundsInRoot()
                             }
                             .then(
@@ -564,7 +560,7 @@ fun HomeWorkspacePage(
                         modifier =
                           Modifier.weight(1f)
                             .zIndex(if (isElevatedThis) 10f else 0f)
-                            .onGloballyPositioned { coords ->
+                            .onPlaced { coords ->
                               slotBounds[app.packageName] = coords.boundsInRoot()
                             }
                             .then(
@@ -676,20 +672,16 @@ fun HomeWorkspacePage(
                                         snappingBackPkg = null
                                         hoverTargetKey = null
                                         dragTotal = delta
-                                        gestureScope.launch {
-                                          dragOffsetX.snapTo(dragTotal.x)
-                                          dragOffsetY.snapTo(dragTotal.y)
-                                        }
+                                        activeDragX = dragTotal.x
+                                        activeDragY = dragTotal.y
                                         change.consume()
                                       }
                                     } else {
                                       val stepDelta = curPos - change.previousPosition
                                       dragTotal += stepDelta
                                       change.consume()
-                                      gestureScope.launch {
-                                        dragOffsetX.snapTo(dragTotal.x)
-                                        dragOffsetY.snapTo(dragTotal.y)
-                                      }
+                                      activeDragX = dragTotal.x
+                                      activeDragY = dragTotal.y
                                       val origin = slotBounds[app.packageName]?.center ?: Offset.Zero
                                       val pointerPos = origin + dragTotal
                                       val newTarget =
@@ -717,6 +709,10 @@ fun HomeWorkspacePage(
                                     val target = hoverTargetKey
                                     hoverTargetKey = null
                                     draggingPkg = null
+                                    val releaseX = dragTotal.x
+                                    val releaseY = dragTotal.y
+                                    activeDragX = 0f
+                                    activeDragY = 0f
                                     if (target != null && target != app.packageName) {
                                       haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                       if (target.startsWith("folder:")) {
@@ -732,6 +728,8 @@ fun HomeWorkspacePage(
                                       // Smooth spring snap-back on empty space or cancelled drop
                                       snappingBackPkg = app.packageName
                                       gestureScope.launch {
+                                        dragOffsetX.snapTo(releaseX)
+                                        dragOffsetY.snapTo(releaseY)
                                         val snapSpec =
                                           spring<Float>(
                                             dampingRatio = 0.78f,
@@ -773,9 +771,18 @@ fun HomeWorkspacePage(
                           testTag = "home_app_${app.packageName}",
                           modifier =
                             Modifier.graphicsLayer {
-                              val activeOffset = isDraggingThis || isSnappingThis
-                              translationX = if (activeOffset) dragOffsetX.value else 0f
-                              translationY = if (activeOffset) dragOffsetY.value else 0f
+                              translationX =
+                                when {
+                                  isDraggingThis -> activeDragX
+                                  isSnappingThis -> dragOffsetX.value
+                                  else -> 0f
+                                }
+                              translationY =
+                                when {
+                                  isDraggingThis -> activeDragY
+                                  isSnappingThis -> dragOffsetY.value
+                                  else -> 0f
+                                }
                               scaleX = liftScale
                               scaleY = liftScale
                             },
@@ -789,7 +796,7 @@ fun HomeWorkspacePage(
                       val resolvedShortcutIcon = state.pinnedShortcutIcons[shortcut.id] ?: parentApp?.icon
                       Box(
                         modifier =
-                          Modifier.weight(1f).onGloballyPositioned { coords ->
+                          Modifier.weight(1f).onPlaced { coords ->
                             slotBounds["shortcut:${shortcut.id}"] = coords.boundsInRoot()
                           },
                         contentAlignment = Alignment.Center,
@@ -862,7 +869,7 @@ fun HomeWorkspacePage(
       }
       }
 
-      // Subtle 2-page indicator dots above the search pill
+      // Subtle 2-page indicator dots above the dock
       Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
         horizontalArrangement = Arrangement.Center,
@@ -882,68 +889,10 @@ fun HomeWorkspacePage(
         }
       }
 
-      // Bottom Frosted Fluent Search Pill (48.dp)
-      FluentGlassSurface(
-        modifier =
-          Modifier.fillMaxWidth()
-            .onGloballyPositioned { searchPillBoundsInRoot = it.boundsInRoot() }
-            .padding(horizontal = 16.dp)
-            .height(48.dp)
-            .testTag("home_search_pill"),
-        shape = FluentPillShape,
-        alphaOverride = prefs.glassOpacity.coerceIn(0.30f, 0.92f),
-        onClick = onOpenSearch,
-      ) {
-        Row(
-          modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Search,
-            contentDescription = "Search",
-            tint = acrylic.accentColor,
-            modifier = Modifier.size(20.dp),
-          )
-          Spacer(modifier = Modifier.width(12.dp))
-          Text(
-            text = "Search web or apps...",
-            style = MaterialTheme.typography.bodyLarge,
-            color = acrylic.secondaryText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-          )
-          IconButton(
-            onClick = { SystemControls.launchVoiceSearch(context) },
-            modifier = Modifier.testTag("home_voice_search_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.Mic,
-              contentDescription = "Voice search",
-              tint = acrylic.primaryText,
-              modifier = Modifier.size(20.dp),
-            )
-          }
-          IconButton(
-            onClick = { SystemControls.launchCameraShortcut(context) },
-            modifier = Modifier.testTag("home_lens_shortcut_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.QrCodeScanner,
-              contentDescription = "QR and visual search",
-              tint = acrylic.primaryText,
-              modifier = Modifier.size(20.dp),
-            )
-          }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(10.dp))
-
       // Signature Expandable Dock
       Box(
         modifier =
-          Modifier.fillMaxWidth().onGloballyPositioned { dockBoundsInRoot = it.boundsInRoot() },
+          Modifier.fillMaxWidth().onPlaced { dockBoundsInRoot = it.boundsInRoot() },
       ) {
         ExpandableDock(
         primaryApps = state.primaryDockApps,
