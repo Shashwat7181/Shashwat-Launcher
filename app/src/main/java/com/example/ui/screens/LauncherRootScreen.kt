@@ -1,0 +1,345 @@
+package com.example.ui.screens
+
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.service.ScreenLockAccessibilityService
+import com.example.ui.components.DefaultWallpaperCanvas
+import com.example.ui.components.HiddenAppsVaultDialog
+import com.example.ui.viewmodel.LauncherUiState
+import com.example.ui.viewmodel.LauncherViewModel
+import com.example.ui.viewmodel.SettingsSection
+import com.example.util.SystemControls
+import java.io.File
+import kotlinx.coroutines.launch
+
+/**
+ * Full edge-to-edge root canvas of Shashwat Launcher.
+ *
+ * Layer stack:
+ * 1. Root wallpaper layer (DefaultWallpaperCanvas fallback + Coil AsyncImage
+ *    loading internal shashwat_wallpaper.jpg with optional API 31+ blur and dim scrim).
+ * 2. HorizontalPager: Page 0 (Left Glance Feed) and Page 1 (Main Home Screen, default).
+ * 3. Spring-animated App Drawer overlay, Launcher Settings screen, Hidden Vault PIN dialog,
+ *    and Fluent snackbars.
+ */
+@Composable
+fun LauncherRootScreen(
+  state: LauncherUiState,
+  viewModel: LauncherViewModel,
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
+  val snackbarHostState = remember { SnackbarHostState() }
+
+  // Zero-permission Android Photo Picker (never calls WallpaperManager or requests storage perms)
+  val photoPickerLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+      if (uri != null) {
+        viewModel.saveWallpaperFromUri(uri)
+      }
+    }
+
+  val defaultHomeLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+      viewModel.refreshSystemSnapshot()
+    }
+
+  val exportBackupLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+      if (uri != null) {
+        viewModel.exportLayoutBackup(uri)
+      }
+    }
+
+  val importBackupLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+      if (uri != null) {
+        viewModel.importLayoutBackup(uri)
+      }
+    }
+
+  val launchWallpaperPicker: () -> Unit = {
+    photoPickerLauncher.launch(
+      PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+    )
+  }
+
+  val requestDefaultLauncher: () -> Unit = {
+    try {
+      defaultHomeLauncher.launch(SystemControls.createDefaultHomeIntent(context))
+    } catch (_: Exception) {
+      SystemControls.openHomeSettingsFallback(context)
+    }
+  }
+
+  // Smoothly return to Page 1 (Center Home Screen) whenever the system Home button is pressed
+  LaunchedEffect(state.homeReturnNonce) {
+    if (state.homeReturnNonce > 0 && pagerState.currentPage != 1) {
+      pagerState.animateScrollToPage(1)
+    }
+  }
+
+  // Always keep Back inside the launcher and return smoothly to Center Home Screen
+  BackHandler(enabled = true) {
+    when {
+      state.isVaultDialogOpen -> viewModel.closeVaultDialog()
+      state.isSettingsOpen && state.settingsSection != SettingsSection.OVERVIEW ->
+        viewModel.selectSettingsSection(SettingsSection.OVERVIEW)
+      state.isSettingsOpen -> viewModel.closeSettings()
+      state.isDrawerOpen -> viewModel.closeAppDrawer()
+      state.isCustomizationBarVisible -> viewModel.setCustomizationBarVisible(false)
+      pagerState.currentPage != 1 -> scope.launch { pagerState.animateScrollToPage(1) }
+      else -> Unit // Home launcher stays resident without closing on Back
+    }
+  }
+
+  // Display Fluent snackbars (including Enable action for Accessibility Lock)
+  LaunchedEffect(state.snackbarMessage, state.snackbarOpenAccessibility) {
+    val message = state.snackbarMessage ?: return@LaunchedEffect
+    val result =
+      snackbarHostState.showSnackbar(
+        message = message,
+        actionLabel = state.snackbarActionLabel,
+        duration =
+          if (state.snackbarActionLabel != null) SnackbarDuration.Long
+          else SnackbarDuration.Short,
+      )
+    if (result == SnackbarResult.ActionPerformed && state.snackbarOpenAccessibility) {
+      context.startActivity(ScreenLockAccessibilityService.openAccessibilitySettingsIntent())
+    }
+    viewModel.consumeSnackbar()
+  }
+
+  val wallpaper = state.wallpaper
+  val customFile =
+    remember(wallpaper.filePath, wallpaper.versionTimestamp) {
+      wallpaper.filePath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+    }
+  val blurModifier =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && wallpaper.blurRadius > 0.dp) {
+      Modifier.blur(wallpaper.blurRadius)
+    } else {
+      Modifier
+    }
+
+  Box(modifier = Modifier.fillMaxSize()) {
+    // 1. Root Wallpaper Layer (Fallback Canvas + Zero-Permission Custom Image)
+    DefaultWallpaperCanvas(
+      scrimAlpha = wallpaper.dimOpacity,
+      modifier = Modifier.fillMaxSize(),
+    )
+
+    if (customFile != null) {
+      val imageRequest =
+        remember(customFile, wallpaper.versionTimestamp) {
+          ImageRequest.Builder(context)
+            .data(customFile)
+            .memoryCacheKey("shashwat_wp_${wallpaper.versionTimestamp}")
+            .diskCacheKey("shashwat_wp_${wallpaper.versionTimestamp}")
+            .crossfade(true)
+            .build()
+        }
+      AsyncImage(
+        model = imageRequest,
+        contentDescription = "Launcher wallpaper",
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize().then(blurModifier),
+      )
+
+      Box(
+        modifier =
+          Modifier.fillMaxSize()
+            .background(Color.Black.copy(alpha = wallpaper.dimOpacity.coerceIn(0f, 0.80f))),
+      )
+    }
+
+    // 2. Foreground Pager: Page 0 = Glance Feed, Page 1 = Home Screen
+    HorizontalPager(
+      state = pagerState,
+      modifier = Modifier.fillMaxSize(),
+    ) { page ->
+      when (page) {
+        0 ->
+          GlanceFeedPage(
+            state = state,
+            onLaunchApp = viewModel::launchApp,
+            onAddNote = viewModel::addStickyNote,
+            onUpdateNote = viewModel::updateStickyNote,
+            onDeleteNote = viewModel::deleteStickyNote,
+            onRefreshSystemStats = viewModel::refreshSystemSnapshot,
+            onOpenWallpaperPicker = { viewModel.openSettings(SettingsSection.WALLPAPER) },
+            onOpenSettings = { viewModel.openSettings(SettingsSection.OVERVIEW) },
+          )
+
+        1 ->
+          HomeWorkspacePage(
+            state = state,
+            currentPage = pagerState.currentPage,
+            onSwipeUpOpenDrawer = { viewModel.openAppDrawer(focusSearch = false) },
+            onSwipeDownNotifications = viewModel::handleSwipeDownNotification,
+            onDoubleTapEmptySpace = viewModel::handleDoubleTapLock,
+            onOpenSearch = { viewModel.openAppDrawer(focusSearch = true) },
+            onLaunchApp = viewModel::launchApp,
+            onUnpinFromHome = viewModel::unpinFromHome,
+            onSwapPinnedApps = viewModel::swapPinnedHomeApps,
+            onCreateFolder = viewModel::createFolderFromDrop,
+            onAddAppToFolder = viewModel::addAppToFolder,
+            onRenameFolder = viewModel::renameFolder,
+            onRemoveAppFromFolder = viewModel::removeAppFromFolder,
+            onDissolveFolder = viewModel::dissolveFolder,
+            onSetSwipeUpShortcut = viewModel::setSwipeUpShortcut,
+            onTriggerSwipeUpShortcut = viewModel::triggerSwipeUpShortcut,
+            onOpenAppInfo = viewModel::openAppInfo,
+            onUninstallApp = viewModel::uninstallApp,
+            onUpdateGreeting = viewModel::updateCustomGreeting,
+            onSetCustomizationBarVisible = viewModel::setCustomizationBarVisible,
+            onOpenWallpaperPicker = { viewModel.openSettings(SettingsSection.WALLPAPER) },
+            onOpenThemes = { viewModel.openSettings(SettingsSection.THEME) },
+            onOpenHiddenVault = viewModel::openVaultDialog,
+            onOpenSettings = { viewModel.openSettings(SettingsSection.OVERVIEW) },
+            onToggleTorch = viewModel::toggleTorch,
+            onToggleAutoRotate = viewModel::toggleAutoRotate,
+            onBrightnessChange = viewModel::setBrightness,
+            onRequestWriteSettings = viewModel::requestWriteSettings,
+          )
+      }
+    }
+
+    // 3. Fluent App Drawer Overlay (Spring Slide-In)
+    AnimatedVisibility(
+      visible = state.isDrawerOpen,
+      enter =
+        slideInVertically(
+          initialOffsetY = { it },
+          animationSpec =
+            spring(
+              dampingRatio = Spring.DampingRatioNoBouncy,
+              stiffness = Spring.StiffnessMediumLow,
+            ),
+        ) + fadeIn(),
+      exit =
+        slideOutVertically(
+          targetOffsetY = { it },
+          animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        ) + fadeOut(),
+    ) {
+      AppDrawerSheet(
+        state = state,
+        onQueryChange = viewModel::updateSearchQuery,
+        onCategorySelect = viewModel::selectCategory,
+        onSortModeChange = viewModel::setSortMode,
+        onLaunchApp = viewModel::launchApp,
+        onPinToHome = viewModel::pinToHome,
+        onPinToDock = viewModel::pinToDock,
+        onHideApp = viewModel::hideApp,
+        onOpenAppInfo = viewModel::openAppInfo,
+        onUninstallApp = viewModel::uninstallApp,
+        onOpenHiddenVault = viewModel::openVaultDialog,
+        onOpenSettings = { viewModel.openSettings(SettingsSection.OVERVIEW) },
+        onDismiss = viewModel::closeAppDrawer,
+      )
+    }
+
+    // 4. Full Fluent Launcher Settings Overlay
+    AnimatedVisibility(
+      visible = state.isSettingsOpen,
+      enter =
+        slideInVertically(
+          initialOffsetY = { it / 2 },
+          animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        ) + fadeIn(),
+      exit =
+        slideOutVertically(
+          targetOffsetY = { it / 2 },
+          animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        ) + fadeOut(),
+    ) {
+      LauncherSettingsScreen(
+        state = state,
+        viewModel = viewModel,
+        onPickWallpaper = launchWallpaperPicker,
+        onExportBackup = {
+          exportBackupLauncher.launch("shashwat_launcher_backup.json")
+        },
+        onImportBackup = {
+          importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        },
+        onRequestDefaultLauncher = requestDefaultLauncher,
+        onBack = {
+          if (state.settingsSection != SettingsSection.OVERVIEW) {
+            viewModel.selectSettingsSection(SettingsSection.OVERVIEW)
+          } else {
+            viewModel.closeSettings()
+          }
+        },
+      )
+    }
+
+    // 5. Hidden Apps Vault PIN Dialog
+    if (state.isVaultDialogOpen) {
+      HiddenAppsVaultDialog(
+        hasVaultPin = state.preferences.hasVaultPin,
+        hiddenApps = state.hiddenAppItems,
+        iconShape = state.preferences.iconShape,
+        onSetPin = viewModel::setVaultPin,
+        onVerifyPin = viewModel::verifyVaultPin,
+        onResetPin = viewModel::clearVaultPin,
+        onLaunchApp = viewModel::launchApp,
+        onUnhideApp = viewModel::unhideApp,
+        onDismiss = viewModel::closeVaultDialog,
+      )
+    }
+
+    // 6. Snackbar Host
+    SnackbarHost(
+      hostState = snackbarHostState,
+      modifier =
+        Modifier.align(Alignment.BottomCenter)
+          .navigationBarsPadding()
+          .padding(bottom = 96.dp, start = 16.dp, end = 16.dp),
+    )
+  }
+}

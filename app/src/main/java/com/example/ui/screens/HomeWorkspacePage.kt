@@ -1,0 +1,870 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.AppInfo
+import com.example.data.model.HomeFolder
+import com.example.ui.components.AppIconView
+import com.example.ui.components.ExpandableDock
+import com.example.ui.components.FluentGlassSurface
+import com.example.ui.components.FluentPillShape
+import com.example.ui.components.HomeFolderDialog
+import com.example.ui.components.HomeFolderIcon
+import com.example.ui.theme.FluentTextShadow
+import com.example.ui.theme.FluentTheme
+import com.example.ui.theme.HomeClockTextStyle
+import com.example.ui.theme.HomeDateTextStyle
+import com.example.ui.viewmodel.LauncherUiState
+import com.example.util.SystemControls
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+/**
+ * Center Home Screen (Page 1) replicating Microsoft Launcher's glance header,
+ * configurable pinned grid, bottom Fluent search pill, expandable dock, and
+ * empty-space gestures (swipe up drawer, swipe down notifications, double-tap lock,
+ * long-press customization bar).
+ */
+@Composable
+fun HomeWorkspacePage(
+  state: LauncherUiState,
+  currentPage: Int,
+  onSwipeUpOpenDrawer: () -> Unit,
+  onSwipeDownNotifications: () -> Unit,
+  onDoubleTapEmptySpace: () -> Unit,
+  onOpenSearch: () -> Unit,
+  onLaunchApp: (AppInfo) -> Unit,
+  onUnpinFromHome: (String) -> Unit,
+  onSwapPinnedApps: (String, String) -> Unit,
+  onCreateFolder: (String, String) -> Unit,
+  onAddAppToFolder: (String, String) -> Unit,
+  onRenameFolder: (String, String) -> Unit,
+  onRemoveAppFromFolder: (String, String) -> Unit,
+  onDissolveFolder: (String) -> Unit,
+  onSetSwipeUpShortcut: (String, String?) -> Unit,
+  onTriggerSwipeUpShortcut: (String) -> Boolean,
+  onOpenAppInfo: (String) -> Unit,
+  onUninstallApp: (String) -> Unit,
+  onUpdateGreeting: (String) -> Unit,
+  onSetCustomizationBarVisible: (Boolean) -> Unit,
+  onOpenWallpaperPicker: () -> Unit,
+  onOpenThemes: () -> Unit,
+  onOpenHiddenVault: () -> Unit,
+  onOpenSettings: () -> Unit,
+  onToggleTorch: () -> Unit,
+  onToggleAutoRotate: () -> Unit,
+  onBrightnessChange: (Int) -> Unit,
+  onRequestWriteSettings: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  val acrylic = FluentTheme.acrylic
+  val prefs = state.preferences
+
+  var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+  LaunchedEffect(Unit) {
+    while (true) {
+      nowMillis = System.currentTimeMillis()
+      delay(15_000L)
+    }
+  }
+
+  val timeText = remember(nowMillis) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis)) }
+  val dateText = remember(nowMillis) { SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(nowMillis)) }
+  val defaultGreeting =
+    remember(nowMillis) {
+      val hour = Calendar.getInstance().apply { timeInMillis = nowMillis }.get(Calendar.HOUR_OF_DAY)
+      when (hour) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        in 17..21 -> "Good evening"
+        else -> "Quiet hours"
+      }
+    }
+  val displayGreeting = state.customGreeting.ifBlank { defaultGreeting }
+
+  var isDockExpanded by remember { mutableStateOf(false) }
+  var showGreetingDialog by remember { mutableStateOf(false) }
+  var greetingDraft by remember { mutableStateOf("") }
+  var selectedHomeAppPkg by remember { mutableStateOf<String?>(null) }
+  var activeFolder by remember { mutableStateOf<HomeFolder?>(null) }
+  var activeFolderOrigin by remember { mutableStateOf<Offset?>(null) }
+  var rootCenterInRoot by remember { mutableStateOf<Offset?>(null) }
+  var shortcutTargetSourcePkg by remember { mutableStateOf<String?>(null) }
+  var folderMergeSourcePkg by remember { mutableStateOf<String?>(null) }
+  var verticalDragSum by remember { mutableFloatStateOf(0f) }
+
+  // Drag-to-folder hit-test state
+  val slotBounds = remember { mutableMapOf<String, Rect>() }
+  var draggingPkg by remember { mutableStateOf<String?>(null) }
+  var dragOffset by remember { mutableStateOf(Offset.Zero) }
+  var hoverTargetKey by remember { mutableStateOf<String?>(null) }
+
+  val appMap = remember(state.allApps) { state.allApps.associateBy { it.packageName } }
+  val orderedPinnedApps =
+    remember(prefs.pinnedHomeApps, appMap, prefs.hiddenApps) {
+      prefs.pinnedHomeApps
+        .sortedWith(compareBy({ it.page }, { it.row }, { it.column }))
+        .mapNotNull { pin -> appMap[pin.packageName]?.takeIf { it.packageName !in prefs.hiddenApps } }
+    }
+  val homeFolders =
+    remember(prefs.homeFolders, appMap, prefs.hiddenApps) {
+      prefs.homeFolders.filter { folder ->
+        folder.appPackages.any { pkg -> pkg !in prefs.hiddenApps && appMap.containsKey(pkg) }
+      }
+    }
+
+  Box(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .onGloballyPositioned { coords ->
+          rootCenterInRoot = coords.boundsInRoot().center
+        }
+        .pointerInput(isDockExpanded) {
+          detectTapGestures(
+            onTap = {
+              if (isDockExpanded) isDockExpanded = false
+              if (state.isCustomizationBarVisible) onSetCustomizationBarVisible(false)
+            },
+            onDoubleTap = { onDoubleTapEmptySpace() },
+            onLongPress = { onSetCustomizationBarVisible(true) },
+          )
+        }
+        .pointerInput(Unit) {
+          detectVerticalDragGestures(
+            onDragStart = { verticalDragSum = 0f },
+            onDragEnd = {
+              if (verticalDragSum < -80f) {
+                onSwipeUpOpenDrawer()
+              } else if (verticalDragSum > 80f) {
+                onSwipeDownNotifications()
+              }
+              verticalDragSum = 0f
+            },
+            onVerticalDrag = { _, dragAmount -> verticalDragSum += dragAmount },
+          )
+        },
+  ) {
+    Column(
+      modifier = Modifier.fillMaxSize().statusBarsPadding(),
+    ) {
+      // Top Glance Header
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.Top,
+        ) {
+          Text(
+            text = timeText,
+            style = HomeClockTextStyle,
+            color = Color.White,
+            modifier =
+              Modifier.clip(RoundedCornerShape(12.dp))
+                .clickable { SystemControls.openClockApp(context) }
+                .testTag("home_clock_text"),
+          )
+
+          // Battery percentage pill
+          FluentGlassSurface(
+            shape = FluentPillShape,
+            alphaOverride = 0.42f,
+            modifier = Modifier.padding(top = 10.dp).testTag("home_battery_pill"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector =
+                  if (state.isCharging) Icons.Rounded.BatteryChargingFull
+                  else Icons.Rounded.BatteryStd,
+                contentDescription = "Battery",
+                tint = if (state.isCharging) Color(0xFF69F0AE) else Color.White,
+                modifier = Modifier.size(15.dp),
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(
+                text = "${state.batteryPercent}%",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+              )
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(2.dp))
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier =
+            Modifier.clip(RoundedCornerShape(10.dp))
+              .clickable {
+                greetingDraft = state.customGreeting
+                showGreetingDialog = true
+              }
+              .padding(vertical = 2.dp)
+              .testTag("home_greeting_row"),
+        ) {
+          Text(
+            text = dateText,
+            style = HomeDateTextStyle,
+            color = Color.White.copy(alpha = 0.94f),
+          )
+          Text(
+            text = "  •  $displayGreeting",
+            style = HomeDateTextStyle.copy(fontWeight = FontWeight.Normal),
+            color = Color.White.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      // Pinned Home Folders & Apps Grid (4x5 or 5x6)
+      val columns = prefs.gridColumns.coerceIn(4, 5)
+      val maxRows = prefs.gridRows.coerceIn(5, 6)
+      val maxSlots = columns * maxRows
+      val homeItems =
+        remember(homeFolders, orderedPinnedApps, maxSlots) {
+          buildList<Any> {
+            homeFolders.forEach { add(it) }
+            orderedPinnedApps.forEach { add(it) }
+          }.take(maxSlots)
+        }
+      val rows = homeItems.chunked(columns)
+
+      Box(
+        modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.BottomCenter,
+      ) {
+        if (homeItems.isEmpty()) {
+          Column(
+            modifier = Modifier.align(Alignment.Center).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            Text(
+              text = "Swipe up to open your apps",
+              color = Color.White.copy(alpha = 0.86f),
+              style = MaterialTheme.typography.bodyLarge.copy(shadow = FluentTextShadow),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = "Long-press an app to pin it here",
+              color = Color.White.copy(alpha = 0.68f),
+              style = MaterialTheme.typography.bodyMedium.copy(shadow = FluentTextShadow),
+            )
+          }
+        } else {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            rows.forEach { rowItems ->
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Start,
+              ) {
+                rowItems.forEach { item ->
+                  when (item) {
+                    is HomeFolder -> {
+                      val folderApps =
+                        item.appPackages.mapNotNull { pkg ->
+                          appMap[pkg]?.takeIf { it.packageName !in prefs.hiddenApps }
+                        }
+                      val hasBadge =
+                        folderApps.any { (state.unreadNotifications[it.packageName] ?: 0) > 0 }
+                      val isHover = hoverTargetKey == "folder:${item.id}"
+                      Box(
+                        modifier =
+                          Modifier.weight(1f)
+                            .onGloballyPositioned { coords ->
+                              slotBounds["folder:${item.id}"] = coords.boundsInRoot()
+                            }
+                            .then(
+                              if (isHover) {
+                                Modifier.clip(RoundedCornerShape(18.dp))
+                                  .background(Color.White.copy(alpha = 0.20f))
+                              } else {
+                                Modifier
+                              }
+                            ),
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        HomeFolderIcon(
+                          folder = item,
+                          apps = folderApps,
+                          iconSize = prefs.iconSizeDp.dp,
+                          showLabel = prefs.showAppLabels,
+                          hasNotificationBadge = hasBadge,
+                          onClick = {
+                            activeFolderOrigin = slotBounds["folder:${item.id}"]?.center
+                            activeFolder = item
+                          },
+                        )
+                      }
+                    }
+
+                    is AppInfo -> {
+                      val app = item
+                      val globalIndex = orderedPinnedApps.indexOfFirst { it.packageName == app.packageName }
+                      val hasShortcut = prefs.swipeUpShortcuts.containsKey(app.packageName)
+                      val isDraggingThis = draggingPkg == app.packageName
+                      val isHover = hoverTargetKey == app.packageName
+                      var iconSwipeY by remember(app.packageName) { mutableFloatStateOf(0f) }
+
+                      Box(
+                        modifier =
+                          Modifier.weight(1f)
+                            .zIndex(if (isDraggingThis) 10f else 0f)
+                            .onGloballyPositioned { coords ->
+                              slotBounds[app.packageName] = coords.boundsInRoot()
+                            }
+                            .then(
+                              if (isHover) {
+                                Modifier.clip(RoundedCornerShape(18.dp))
+                                  .background(Color.White.copy(alpha = 0.20f))
+                              } else {
+                                Modifier
+                              }
+                            )
+                            .pointerInput(app.packageName, hasShortcut, slotBounds.size) {
+                              if (hasShortcut) {
+                                detectVerticalDragGestures(
+                                  onDragStart = { iconSwipeY = 0f },
+                                  onDragEnd = {
+                                    if (iconSwipeY < -36f) {
+                                      onTriggerSwipeUpShortcut(app.packageName)
+                                    }
+                                    iconSwipeY = 0f
+                                  },
+                                  onVerticalDrag = { _, dragAmount -> iconSwipeY += dragAmount },
+                                )
+                              } else {
+                                detectDragGestures(
+                                  onDragStart = {
+                                    draggingPkg = app.packageName
+                                    dragOffset = Offset.Zero
+                                    hoverTargetKey = null
+                                  },
+                                  onDragCancel = {
+                                    draggingPkg = null
+                                    dragOffset = Offset.Zero
+                                    hoverTargetKey = null
+                                  },
+                                  onDragEnd = {
+                                    val target = hoverTargetKey
+                                    if (target != null && target != app.packageName) {
+                                      if (target.startsWith("folder:")) {
+                                        onAddAppToFolder(target.removePrefix("folder:"), app.packageName)
+                                      } else {
+                                        onCreateFolder(app.packageName, target)
+                                      }
+                                    }
+                                    draggingPkg = null
+                                    dragOffset = Offset.Zero
+                                    hoverTargetKey = null
+                                  },
+                                  onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dragOffset += dragAmount
+                                    val origin = slotBounds[app.packageName]?.center ?: Offset.Zero
+                                    val pointerPos = origin + dragOffset
+                                    hoverTargetKey =
+                                      slotBounds.entries
+                                        .firstOrNull { (k, rect) ->
+                                          k != app.packageName && rect.contains(pointerPos)
+                                        }
+                                        ?.key
+                                  },
+                                )
+                              }
+                            },
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        AppIconView(
+                          label = app.label,
+                          iconBitmap = app.icon,
+                          iconShape = prefs.iconShape,
+                          iconSize = prefs.iconSizeDp.dp,
+                          showLabel = prefs.showAppLabels,
+                          labelColor = Color.White,
+                          hasNotificationBadge = (state.unreadNotifications[app.packageName] ?: 0) > 0,
+                          hasSwipeShortcut = hasShortcut,
+                          testTag = "home_app_${app.packageName}",
+                          onClick = { onLaunchApp(app) },
+                          onLongClick = { selectedHomeAppPkg = app.packageName },
+                          modifier =
+                            if (isDraggingThis) {
+                              Modifier.graphicsLayer {
+                                translationX = dragOffset.x
+                                translationY = dragOffset.y
+                                scaleX = 1.08f
+                                scaleY = 1.08f
+                              }
+                            } else {
+                              Modifier
+                            },
+                        )
+
+                        DropdownMenu(
+                          expanded = selectedHomeAppPkg == app.packageName,
+                          onDismissRequest = { selectedHomeAppPkg = null },
+                        ) {
+                          if (globalIndex > 0) {
+                            DropdownMenuItem(
+                              text = { Text("Move Left") },
+                              leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) },
+                              onClick = {
+                                onSwapPinnedApps(app.packageName, orderedPinnedApps[globalIndex - 1].packageName)
+                                selectedHomeAppPkg = null
+                              },
+                            )
+                          }
+                          if (globalIndex in 0 until orderedPinnedApps.lastIndex) {
+                            DropdownMenuItem(
+                              text = { Text("Move Right") },
+                              leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowForward, null) },
+                              onClick = {
+                                onSwapPinnedApps(app.packageName, orderedPinnedApps[globalIndex + 1].packageName)
+                                selectedHomeAppPkg = null
+                              },
+                            )
+                          }
+                          DropdownMenuItem(
+                            text = { Text("Swipe-Up Shortcut") },
+                            leadingIcon = { Icon(Icons.Rounded.KeyboardArrowUp, null) },
+                            onClick = {
+                              shortcutTargetSourcePkg = app.packageName
+                              selectedHomeAppPkg = null
+                            },
+                          )
+                          if (orderedPinnedApps.size >= 2) {
+                            DropdownMenuItem(
+                              text = { Text("Create Folder") },
+                              leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null) },
+                              onClick = {
+                                folderMergeSourcePkg = app.packageName
+                                selectedHomeAppPkg = null
+                              },
+                            )
+                          }
+                          DropdownMenuItem(
+                            text = { Text("Remove from Home") },
+                            leadingIcon = { Icon(Icons.Rounded.RemoveCircleOutline, null) },
+                            onClick = {
+                              onUnpinFromHome(app.packageName)
+                              selectedHomeAppPkg = null
+                            },
+                          )
+                          DropdownMenuItem(
+                            text = { Text("App Info") },
+                            leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                            onClick = {
+                              onOpenAppInfo(app.packageName)
+                              selectedHomeAppPkg = null
+                            },
+                          )
+                          DropdownMenuItem(
+                            text = { Text("Uninstall") },
+                            leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                            onClick = {
+                              onUninstallApp(app.packageName)
+                              selectedHomeAppPkg = null
+                            },
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+                repeat((columns - rowItems.size).coerceAtLeast(0)) {
+                  Spacer(modifier = Modifier.weight(1f))
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Subtle 2-page indicator dots above the search pill
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        repeat(2) { pageIdx ->
+          val active = currentPage == pageIdx
+          Box(
+            modifier =
+              Modifier.padding(horizontal = 4.dp)
+                .size(if (active) 7.dp else 5.dp)
+                .clip(CircleShape)
+                .background(
+                  if (active) Color.White else Color.White.copy(alpha = 0.40f)
+                ),
+          )
+        }
+      }
+
+      // Bottom Frosted Fluent Search Pill (48.dp)
+      FluentGlassSurface(
+        modifier =
+          Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(48.dp)
+            .testTag("home_search_pill"),
+        shape = FluentPillShape,
+        alphaOverride = prefs.glassOpacity.coerceIn(0.30f, 0.92f),
+        onClick = onOpenSearch,
+      ) {
+        Row(
+          modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = "Search",
+            tint = acrylic.accentColor,
+            modifier = Modifier.size(20.dp),
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Text(
+            text = "Search web or apps...",
+            style = MaterialTheme.typography.bodyLarge,
+            color = acrylic.secondaryText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          IconButton(
+            onClick = { SystemControls.launchVoiceSearch(context) },
+            modifier = Modifier.testTag("home_voice_search_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Mic,
+              contentDescription = "Voice search",
+              tint = acrylic.primaryText,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          IconButton(
+            onClick = { SystemControls.launchCameraShortcut(context) },
+            modifier = Modifier.testTag("home_lens_shortcut_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.QrCodeScanner,
+              contentDescription = "QR and visual search",
+              tint = acrylic.primaryText,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      // Signature Expandable Dock
+      ExpandableDock(
+        primaryApps = state.primaryDockApps,
+        secondaryApps = state.secondaryDockApps,
+        isExpanded = prefs.enableExpandableDock && isDockExpanded,
+        expandableEnabled = prefs.enableExpandableDock,
+        onExpandedChange = { isDockExpanded = it },
+        iconShape = prefs.iconShape,
+        iconSize = prefs.iconSizeDp.dp,
+        glassOpacity = prefs.glassOpacity,
+        isTorchOn = state.isTorchOn,
+        isAutoRotateOn = state.isAutoRotateOn,
+        brightnessLevel = state.brightnessLevel,
+        hasWriteSettingsPermission = state.hasWriteSettingsPermission,
+        unreadCounts = state.unreadNotifications,
+        swipeUpShortcuts = prefs.swipeUpShortcuts,
+        onSwipeUpShortcut = onTriggerSwipeUpShortcut,
+        onAppClick = onLaunchApp,
+        onAppLongClick = { app -> selectedHomeAppPkg = app.packageName },
+        onWifiClick = { SystemControls.openWifiSettings(context) },
+        onBluetoothClick = { SystemControls.openBluetoothSettings(context) },
+        onTorchClick = onToggleTorch,
+        onAutoRotateClick = onToggleAutoRotate,
+        onBrightnessChange = onBrightnessChange,
+        onRequestWriteSettings = onRequestWriteSettings,
+      )
+    }
+
+    // Long-Press Bottom Customization Bar
+    AnimatedVisibility(
+      visible = state.isCustomizationBarVisible,
+      enter = slideInVertically { it } + fadeIn(),
+      exit = slideOutVertically { it } + fadeOut(),
+      modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 24.dp),
+    ) {
+      FluentGlassSurface(
+        modifier = Modifier.fillMaxWidth().testTag("home_customization_bar"),
+        shape = RoundedCornerShape(24.dp),
+        elevated = true,
+        alphaOverride = 0.92f,
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp),
+          horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+          CustomizationAction(
+            icon = Icons.Rounded.Wallpaper,
+            label = "Wallpaper",
+            testTag = "customize_wallpaper",
+            onClick = {
+              onSetCustomizationBarVisible(false)
+              onOpenWallpaperPicker()
+            },
+          )
+          CustomizationAction(
+            icon = Icons.Rounded.Palette,
+            label = "Themes",
+            testTag = "customize_themes",
+            onClick = {
+              onSetCustomizationBarVisible(false)
+              onOpenThemes()
+            },
+          )
+          CustomizationAction(
+            icon = Icons.Rounded.VisibilityOff,
+            label = "Hidden",
+            testTag = "customize_hidden",
+            onClick = {
+              onSetCustomizationBarVisible(false)
+              onOpenHiddenVault()
+            },
+          )
+          CustomizationAction(
+            icon = Icons.Rounded.Settings,
+            label = "Settings",
+            testTag = "customize_settings",
+            onClick = {
+              onSetCustomizationBarVisible(false)
+              onOpenSettings()
+            },
+          )
+        }
+      }
+    }
+
+    // In-place Smart Folder Overlay (expands from tapped folder icon with spring scaling)
+    activeFolder?.let { folder ->
+      val liveFolder = homeFolders.firstOrNull { it.id == folder.id }
+      if (liveFolder != null) {
+        val innerApps =
+          liveFolder.appPackages.mapNotNull { pkg ->
+            appMap[pkg]?.takeIf { it.packageName !in prefs.hiddenApps }
+          }
+        HomeFolderDialog(
+          folder = liveFolder,
+          apps = innerApps,
+          iconShape = prefs.iconShape,
+          unreadCounts = state.unreadNotifications,
+          onRename = { newTitle -> onRenameFolder(liveFolder.id, newTitle) },
+          onLaunchApp = onLaunchApp,
+          onRemoveApp = { pkg -> onRemoveAppFromFolder(liveFolder.id, pkg) },
+          onDissolve = { onDissolveFolder(liveFolder.id) },
+          onDismiss = {
+            activeFolder = null
+            activeFolderOrigin = null
+          },
+          originCenterInRoot = activeFolderOrigin ?: slotBounds["folder:${liveFolder.id}"]?.center,
+          containerCenterInRoot = rootCenterInRoot,
+        )
+      } else {
+        LaunchedEffect(folder.id) {
+          activeFolder = null
+          activeFolderOrigin = null
+        }
+      }
+    }
+  }
+
+  if (showGreetingDialog) {
+    AlertDialog(
+      onDismissRequest = { showGreetingDialog = false },
+      title = { Text("Edit Greeting") },
+      text = {
+        OutlinedTextField(
+          value = greetingDraft,
+          onValueChange = { greetingDraft = it },
+          label = { Text("Custom greeting") },
+          placeholder = { Text(defaultGreeting) },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("greeting_input"),
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onUpdateGreeting(greetingDraft)
+            showGreetingDialog = false
+          },
+        ) {
+          Text("Save")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showGreetingDialog = false }) { Text("Cancel") }
+      },
+    )
+  }
+
+  // Swipe-Up Shortcut Picker Dialog
+  shortcutTargetSourcePkg?.let { sourcePkg ->
+    val sourceLabel = appMap[sourcePkg]?.label ?: "icon"
+    DockAppPickerDialog(
+      slotLabel = "swipe up on $sourceLabel",
+      allApps = state.allApps,
+      iconShape = prefs.iconShape,
+      onSelectApp = { targetApp ->
+        onSetSwipeUpShortcut(sourcePkg, targetApp.packageName)
+        shortcutTargetSourcePkg = null
+      },
+      onDismiss = { shortcutTargetSourcePkg = null },
+    )
+  }
+
+  // Create Folder Target Picker Dialog (accessible alternative to dragging)
+  folderMergeSourcePkg?.let { sourcePkg ->
+    val otherHomeApps = orderedPinnedApps.filterNot { it.packageName == sourcePkg }
+    DockAppPickerDialog(
+      slotLabel = "group into folder",
+      allApps = otherHomeApps,
+      iconShape = prefs.iconShape,
+      onSelectApp = { targetApp ->
+        onCreateFolder(sourcePkg, targetApp.packageName)
+        folderMergeSourcePkg = null
+      },
+      onDismiss = { folderMergeSourcePkg = null },
+    )
+  }
+}
+
+@Composable
+private fun CustomizationAction(
+  icon: ImageVector,
+  label: String,
+  testTag: String,
+  onClick: () -> Unit,
+) {
+  val acrylic = FluentTheme.acrylic
+  Column(
+    modifier =
+      Modifier.sizeIn(minWidth = 64.dp, minHeight = 48.dp)
+        .clip(RoundedCornerShape(16.dp))
+        .clickable(onClick = onClick)
+        .padding(horizontal = 8.dp, vertical = 6.dp)
+        .testTag(testTag),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Box(
+      modifier =
+        Modifier.size(44.dp)
+          .clip(CircleShape)
+          .background(acrylic.accentColor.copy(alpha = 0.16f)),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = label,
+        tint = acrylic.accentColor,
+        modifier = Modifier.size(22.dp),
+      )
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall,
+      color = acrylic.primaryText,
+      maxLines = 1,
+    )
+  }
+}

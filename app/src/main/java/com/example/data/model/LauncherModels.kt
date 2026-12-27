@@ -1,0 +1,109 @@
+package com.example.data.model
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.ui.components.IconShapeOption
+import com.example.ui.theme.FluentAccentColor
+import com.example.ui.theme.LauncherThemeMode
+
+enum class AppCategory(val displayName: String) {
+  ALL("All"),
+  SOCIAL("Social"),
+  STUDY_TOOLS("Study & Tools"),
+  MEDIA("Media"),
+  SYSTEM("System"),
+}
+
+@Immutable
+data class WallpaperState(
+  val filePath: String? = null,
+  val versionTimestamp: Long = 0L,
+  val dimOpacity: Float = 0.22f,
+  val blurRadius: Dp = 0.dp,
+  val isLoading: Boolean = false,
+  val attribution: String? = null,
+  val errorMessage: String? = null,
+) {
+  val hasCustomWallpaper: Boolean
+    get() = !filePath.isNullOrBlank()
+}
+
+@Immutable
+data class AppInfo(
+  val packageName: String,
+  val activityName: String,
+  val label: String,
+  val icon: ImageBitmap? = null,
+  val isSystemApp: Boolean = false,
+  val category: AppCategory = AppCategory.STUDY_TOOLS,
+  val launchCount: Int = 0,
+  val lastOpenedMillis: Long = 0L,
+) {
+  val uniqueKey: String
+    get() = "$packageName/$activityName"
+}
+
+@Immutable
+data class HomeFolder(
+  val id: String,
+  val title: String,
+  val appPackages: List<String> = emptyList(),
+  val page: Int = 0,
+  val row: Int = 0,
+  val column: Int = 0,
+)
+
+@Immutable
+data class PinnedApp(
+  val packageName: String,
+  val page: Int = 0,
+  val row: Int = 0,
+  val column: Int = 0,
+)
+
+@Immutable
+data class StickyNote(
+  val id: String,
+  val text: String,
+  val colorHex: Long = 0xFFFFF475L,
+)
+
+@Immutable
+data class AppUsageStat(
+  val launchCount: Int = 0,
+  val lastOpenedMillis: Long = 0L,
+)
+
+@Immutable
+data class LauncherPreferences(
+  val themeMode: LauncherThemeMode = LauncherThemeMode.TRANSPARENT,
+  val accentColorIndex: Int = 0,
+  val glassOpacity: Float = 0.72f,
+  val gridColumns: Int = 4,
+  val gridRows: Int = 5,
+  val iconSizeDp: Int = 52,
+  val iconShape: IconShapeOption = IconShapeOption.SQUIRCLE,
+  val showAppLabels: Boolean = true,
+  val dockApps: List<String> = emptyList(),
+  val pinnedHomeApps: List<PinnedApp> = emptyList(),
+  val homeFolders: List<HomeFolder> = emptyList(),
+  val swipeUpShortcuts: Map<String, String> = emptyMap(),
+  val hiddenApps: Set<String> = emptySet(),
+  val hasVaultPin: Boolean = false,
+  val stickyNotes: List<StickyNote> = emptyList(),
+  val doubleTapToLock: Boolean = true,
+  val swipeDownNotification: Boolean = true,
+  val showStatusBar: Boolean = true,
+  val enableExpandableDock: Boolean = true,
+  val drawerColumns: Int = 4,
+  val showRecentAppsRow: Boolean = true,
+  val wallpaperDimOpacity: Float = 0.22f,
+  val wallpaperBlurRadiusDp: Float = 0f,
+  val wallpaperAttribution: String? = null,
+  val appUsageStats: Map<String, AppUsageStat> = emptyMap(),
+) {
+  val accentColor: FluentAccentColor
+    get() = FluentAccentColor.entries.getOrElse(accentColorIndex) { FluentAccentColor.AZURE }
+}

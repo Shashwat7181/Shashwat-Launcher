@@ -1,0 +1,321 @@
+package com.example.data.repository
+
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.ContextCompat
+import com.example.data.model.AppCategory
+import com.example.data.model.AppInfo
+import com.example.data.model.AppUsageStat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Ultra-fast launcher app catalog repository using PackageManager launcher queries,
+ * an LruCache for memory-efficient ImageBitmap icons, automatic PACKAGE_ADDED/REMOVED
+ * refresh broadcasts, and DataStore-backed Recent & Frequent app tracking.
+ */
+class AppRepository(
+  private val context: Context,
+  private val preferencesRepository: LauncherPreferencesRepository,
+) {
+  private val appContext = context.applicationContext
+  private val packageManager = appContext.packageManager
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+  private val iconCache =
+    object : LruCache<String, ImageBitmap>(ICON_CACHE_MAX_BYTES) {
+      override fun sizeOf(key: String, value: ImageBitmap): Int {
+        return (value.width * value.height * 4).coerceAtLeast(1)
+      }
+    }
+
+  private val _apps = MutableStateFlow<List<AppInfo>>(emptyList())
+  val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
+
+  private var latestUsageStats: Map<String, AppUsageStat> = emptyMap()
+  private var isReceiverRegistered = false
+
+  private val packageChangeReceiver =
+    object : BroadcastReceiver() {
+      override fun onReceive(ctx: Context?, intent: Intent?) {
+        val action = intent?.action ?: return
+        val pkg = intent.data?.schemeSpecificPart
+        if (pkg != null &&
+          (action == Intent.ACTION_PACKAGE_REMOVED ||
+            action == Intent.ACTION_PACKAGE_REPLACED ||
+            action == Intent.ACTION_PACKAGE_CHANGED)
+        ) {
+          evictPackageIcons(pkg)
+        }
+        scope.launch { reloadApps() }
+      }
+    }
+
+  init {
+    registerPackageReceiver()
+    scope.launch {
+      preferencesRepository.preferencesFlow.collect { prefs ->
+        latestUsageStats = prefs.appUsageStats
+        val current = _apps.value
+        if (current.isNotEmpty()) {
+          _apps.value =
+            current.map { app ->
+              val stat = latestUsageStats[app.packageName]
+              app.copy(
+                launchCount = stat?.launchCount ?: 0,
+                lastOpenedMillis = stat?.lastOpenedMillis ?: 0L,
+              )
+            }
+        }
+      }
+    }
+  }
+
+  suspend fun reloadApps() =
+    withContext(Dispatchers.IO) {
+      val launcherIntent =
+        Intent(Intent.ACTION_MAIN).apply {
+          addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+
+      val resolved: List<ResolveInfo> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          packageManager.queryIntentActivities(
+            launcherIntent,
+            PackageManager.ResolveInfoFlags.of(0L),
+          )
+        } else {
+          @Suppress("DEPRECATION")
+          packageManager.queryIntentActivities(launcherIntent, 0)
+        }
+
+      val loaded =
+        resolved
+          .mapNotNull { info ->
+            val activityInfo = info.activityInfo ?: return@mapNotNull null
+            val pkgName = activityInfo.packageName ?: return@mapNotNull null
+            if (pkgName == appContext.packageName) return@mapNotNull null
+
+            val activityName = activityInfo.name ?: return@mapNotNull null
+            val cacheKey = "$pkgName/$activityName"
+            val label =
+              try {
+                info.loadLabel(packageManager).toString().trim().ifEmpty { pkgName }
+              } catch (_: Exception) {
+                pkgName
+              }
+
+            val icon =
+              iconCache.get(cacheKey)
+                ?: try {
+                  val drawable = info.loadIcon(packageManager)
+                  val bitmap = drawableToBoundedImageBitmap(drawable, ICON_BITMAP_SIZE_PX)
+                  iconCache.put(cacheKey, bitmap)
+                  bitmap
+                } catch (_: Exception) {
+                  null
+                }
+
+            val appInfoObj = activityInfo.applicationInfo
+            val appFlags = appInfoObj?.flags ?: 0
+            val isSystem = (appFlags and ApplicationInfo.FLAG_SYSTEM) != 0
+            val category = resolveCategory(appInfoObj, pkgName, isSystem)
+            val stat = latestUsageStats[pkgName]
+
+            AppInfo(
+              packageName = pkgName,
+              activityName = activityName,
+              label = label,
+              icon = icon,
+              isSystemApp = isSystem,
+              category = category,
+              launchCount = stat?.launchCount ?: 0,
+              lastOpenedMillis = stat?.lastOpenedMillis ?: 0L,
+            )
+          }
+          .distinctBy { it.uniqueKey }
+          .sortedBy { it.label.lowercase() }
+
+      _apps.value = loaded
+    }
+
+  /**
+   * Launches the selected app via explicit component intent and records usage stats
+   * asynchronously in DataStore for Recent & Frequent app ranking.
+   */
+  fun launchApp(appInfo: AppInfo): Boolean {
+    return try {
+      val launchIntent =
+        Intent(Intent.ACTION_MAIN).apply {
+          addCategory(Intent.CATEGORY_LAUNCHER)
+          component = ComponentName(appInfo.packageName, appInfo.activityName)
+          flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        }
+      appContext.startActivity(launchIntent)
+      scope.launch { preferencesRepository.recordAppLaunch(appInfo.packageName) }
+      true
+    } catch (_: Exception) {
+      try {
+        val fallback = packageManager.getLaunchIntentForPackage(appInfo.packageName)
+        if (fallback != null) {
+          fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          appContext.startActivity(fallback)
+          scope.launch { preferencesRepository.recordAppLaunch(appInfo.packageName) }
+          true
+        } else {
+          false
+        }
+      } catch (_: Exception) {
+        false
+      }
+    }
+  }
+
+  fun launchAppByPackage(packageName: String): Boolean {
+    val target = _apps.value.firstOrNull { it.packageName == packageName }
+    if (target != null) return launchApp(target)
+
+    return try {
+      val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      appContext.startActivity(intent)
+      scope.launch { preferencesRepository.recordAppLaunch(packageName) }
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  fun getRecentApps(allApps: List<AppInfo>, hiddenApps: Set<String>, limit: Int = 5): List<AppInfo> =
+    allApps
+      .asSequence()
+      .filter { it.packageName !in hiddenApps && it.lastOpenedMillis > 0L }
+      .sortedByDescending { it.lastOpenedMillis }
+      .take(limit)
+      .toList()
+
+  fun getFrequentApps(allApps: List<AppInfo>, hiddenApps: Set<String>, limit: Int = 5): List<AppInfo> =
+    allApps
+      .asSequence()
+      .filter { it.packageName !in hiddenApps && it.launchCount > 0 }
+      .sortedWith(compareByDescending<AppInfo> { it.launchCount }.thenByDescending { it.lastOpenedMillis })
+      .take(limit)
+      .toList()
+
+  fun openAppInfoSettings(packageName: String): Boolean {
+    return try {
+      val intent =
+        Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+          data = android.net.Uri.fromParts("package", packageName, null)
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      appContext.startActivity(intent)
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  fun dispose() {
+    if (isReceiverRegistered) {
+      try {
+        appContext.unregisterReceiver(packageChangeReceiver)
+      } catch (_: IllegalArgumentException) {
+        // Already unregistered.
+      }
+      isReceiverRegistered = false
+    }
+    iconCache.evictAll()
+    scope.cancel()
+  }
+
+  private fun registerPackageReceiver() {
+    if (isReceiverRegistered) return
+    val filter =
+      IntentFilter().apply {
+        addAction(Intent.ACTION_PACKAGE_ADDED)
+        addAction(Intent.ACTION_PACKAGE_REMOVED)
+        addAction(Intent.ACTION_PACKAGE_CHANGED)
+        addAction(Intent.ACTION_PACKAGE_REPLACED)
+        addDataScheme("package")
+      }
+    ContextCompat.registerReceiver(
+      appContext,
+      packageChangeReceiver,
+      filter,
+      ContextCompat.RECEIVER_EXPORTED,
+    )
+    isReceiverRegistered = true
+  }
+
+  private fun evictPackageIcons(packageName: String) {
+    val prefix = "$packageName/"
+    val snapshotKeys = iconCache.snapshot().keys
+    snapshotKeys.filter { it.startsWith(prefix) }.forEach { iconCache.remove(it) }
+  }
+
+  private fun drawableToBoundedImageBitmap(drawable: Drawable, sizePx: Int): ImageBitmap {
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val previousBounds = drawable.copyBounds()
+    drawable.setBounds(0, 0, sizePx, sizePx)
+    drawable.draw(canvas)
+    drawable.bounds = previousBounds
+    return bitmap.asImageBitmap()
+  }
+
+  private fun resolveCategory(
+    applicationInfo: ApplicationInfo?,
+    packageName: String,
+    isSystem: Boolean,
+  ): AppCategory {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && applicationInfo != null) {
+      when (applicationInfo.category) {
+        ApplicationInfo.CATEGORY_SOCIAL -> return AppCategory.SOCIAL
+        ApplicationInfo.CATEGORY_AUDIO,
+        ApplicationInfo.CATEGORY_VIDEO,
+        ApplicationInfo.CATEGORY_IMAGE,
+        ApplicationInfo.CATEGORY_GAME -> return AppCategory.MEDIA
+        ApplicationInfo.CATEGORY_PRODUCTIVITY,
+        ApplicationInfo.CATEGORY_NEWS -> return AppCategory.STUDY_TOOLS
+      }
+    }
+
+    val lowerPkg = packageName.lowercase()
+    return when {
+      listOf("whatsapp", "instagram", "telegram", "snapchat", "facebook", "twitter", "discord", "messaging", "mms", "dialer", "phone", "contacts", "signal").any { lowerPkg.contains(it) } ->
+        AppCategory.SOCIAL
+      listOf("youtube", "spotify", "music", "gallery", "photos", "camera", "netflix", "video", "player", "media", "vlc").any { lowerPkg.contains(it) } ->
+        AppCategory.MEDIA
+      isSystem && listOf("settings", "android.providers", "packageinstaller", "systemui", "gms", "vending", "telecom", "bluetooth", "wifi", "clock", "deskclock", "files", "documentsui").any { lowerPkg.contains(it) } ->
+        AppCategory.SYSTEM
+      isSystem -> AppCategory.SYSTEM
+      else -> AppCategory.STUDY_TOOLS
+    }
+  }
+
+  companion object {
+    private const val ICON_BITMAP_SIZE_PX = 128
+    private const val ICON_CACHE_MAX_BYTES = 4 * 1024 * 1024 // 4 MB cap for low-RAM devices
+  }
+}
