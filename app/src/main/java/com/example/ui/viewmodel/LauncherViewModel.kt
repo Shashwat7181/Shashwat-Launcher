@@ -118,9 +118,10 @@ class LauncherViewModel(
 
   private var hasSeededDefaults = false
   private var hasLoadedInitialWeather = false
+  @Volatile private var lastHeavyStatsRefreshMs = 0L
 
   init {
-    refreshSystemSnapshot()
+    refreshSystemSnapshot(force = true)
     viewModelScope.launch { appRepository.reloadApps() }
     viewModelScope.launch { wallpaperRepository.ensureDominantColorExtracted() }
 
@@ -323,9 +324,11 @@ class LauncherViewModel(
     }
   }
 
-  fun refreshSystemSnapshot() {
+  fun refreshSystemSnapshot(force: Boolean = false) {
     viewModelScope.launch(Dispatchers.IO) {
-      val labels = _uiState.value.allApps.associate { it.packageName to it.label }
+      val now = System.currentTimeMillis()
+      val shouldReadHeavyStats = force || (now - lastHeavyStatsRefreshMs >= 25_000L)
+      val currentState = _uiState.value
       val contactsPerm = ContactSearchHelper.hasContactsPermission(appContext)
       val defaultLauncher = SystemControls.isDefaultLauncher(appContext)
       val writeSettings = SystemControls.hasWriteSettingsPermission(appContext)
@@ -333,21 +336,44 @@ class LauncherViewModel(
       val autoRotate = SystemControls.isAutoRotateEnabled(appContext)
       val battery = SystemControls.getBatteryPercent(appContext)
       val charging = SystemControls.isCharging(appContext)
-      val resourceStats = SystemControls.readDeviceResourceStats(appContext)
-      val screenTime = SystemControls.readTodayScreenTime(appContext, labels)
+      val resourceStats =
+        if (shouldReadHeavyStats) SystemControls.readDeviceResourceStats(appContext)
+        else currentState.deviceStats
+      val screenTime =
+        if (shouldReadHeavyStats) {
+          lastHeavyStatsRefreshMs = now
+          val labels = currentState.allApps.associate { it.packageName to it.label }
+          SystemControls.readTodayScreenTime(appContext, labels)
+        } else {
+          currentState.screenTimeSummary
+        }
 
       _uiState.update {
-        it.copy(
-          hasContactsPermission = contactsPerm,
-          isDefaultLauncher = defaultLauncher,
-          hasWriteSettingsPermission = writeSettings,
-          brightnessLevel = brightness,
-          isAutoRotateOn = autoRotate,
-          batteryPercent = battery,
-          isCharging = charging,
-          deviceStats = resourceStats,
-          screenTimeSummary = screenTime,
-        )
+        if (
+          it.hasContactsPermission == contactsPerm &&
+            it.isDefaultLauncher == defaultLauncher &&
+            it.hasWriteSettingsPermission == writeSettings &&
+            it.brightnessLevel == brightness &&
+            it.isAutoRotateOn == autoRotate &&
+            it.batteryPercent == battery &&
+            it.isCharging == charging &&
+            it.deviceStats == resourceStats &&
+            it.screenTimeSummary == screenTime
+        ) {
+          it
+        } else {
+          it.copy(
+            hasContactsPermission = contactsPerm,
+            isDefaultLauncher = defaultLauncher,
+            hasWriteSettingsPermission = writeSettings,
+            brightnessLevel = brightness,
+            isAutoRotateOn = autoRotate,
+            batteryPercent = battery,
+            isCharging = charging,
+            deviceStats = resourceStats,
+            screenTimeSummary = screenTime,
+          )
+        }
       }
     }
   }

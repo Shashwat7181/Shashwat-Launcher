@@ -284,8 +284,8 @@ fun LauncherRootScreen(
   val drawerDepthSpring =
     remember {
       spring<Float>(
-        dampingRatio = 0.82f,
-        stiffness = Spring.StiffnessLow,
+        dampingRatio = 0.88f,
+        stiffness = 560f,
       )
     }
   val drawerDepthZoom =
@@ -316,10 +316,12 @@ fun LauncherRootScreen(
           translationX = (0.5f - pageProgress) * parallaxSpan
         },
     ) {
-      DefaultWallpaperCanvas(
-        scrimAlpha = wallpaper.dimOpacity,
-        modifier = Modifier.fillMaxSize(),
-      )
+      if (customFile == null) {
+        DefaultWallpaperCanvas(
+          scrimAlpha = wallpaper.dimOpacity,
+          modifier = Modifier.fillMaxSize(),
+        )
+      }
 
       if (customFile != null) {
         val imageRequest =
@@ -369,7 +371,7 @@ fun LauncherRootScreen(
             onAddNote = viewModel::addStickyNote,
             onUpdateNote = viewModel::updateStickyNote,
             onDeleteNote = viewModel::deleteStickyNote,
-            onRefreshSystemStats = viewModel::refreshSystemSnapshot,
+            onRefreshSystemStats = { viewModel.refreshSystemSnapshot(force = true) },
             onOpenWallpaperPicker = { viewModel.openSettings(SettingsSection.WALLPAPER) },
             onOpenSettings = { viewModel.openSettings(SettingsSection.OVERVIEW) },
             onRefreshWeather = { viewModel.refreshWeather() },
@@ -458,8 +460,8 @@ fun LauncherRootScreen(
           targetValue = 1f,
           animationSpec =
             spring(
-              dampingRatio = 0.82f,
-              stiffness = Spring.StiffnessLow,
+              dampingRatio = 0.88f,
+              stiffness = 560f,
             ),
         )
       } else if (skipNextCloseAnimHolder[0]) {
@@ -470,8 +472,8 @@ fun LauncherRootScreen(
           targetValue = 0f,
           animationSpec =
             spring(
-              dampingRatio = 0.85f,
-              stiffness = Spring.StiffnessMedium,
+              dampingRatio = 0.90f,
+              stiffness = 620f,
             ),
         )
       }
@@ -500,7 +502,7 @@ fun LauncherRootScreen(
           .graphicsLayer {
             val progress = drawerOpenProgress.value.coerceIn(0f, 1f)
             translationY = (1f - progress) * drawerContainerHeightHolder[0]
-            alpha = progress
+            alpha = (progress * 5f).coerceIn(0f, 1f)
           },
     ) {
       AppDrawerSheet(

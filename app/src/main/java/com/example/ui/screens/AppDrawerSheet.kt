@@ -115,8 +115,9 @@ import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import com.example.data.model.AppCategory
 import com.example.data.model.AppInfo
 import com.example.data.model.AppShortcutItem
@@ -198,7 +199,7 @@ fun AppDrawerSheet(
   var showOverflowMenu by remember { mutableStateOf(false) }
   var activeContextApp by remember { mutableStateOf<AppInfo?>(null) }
   var activeContextAnchor by remember { mutableStateOf<Rect?>(null) }
-  val itemBoundsMap = remember { mutableMapOf<String, Rect>() }
+  val itemCoordsMap = remember { mutableMapOf<String, LayoutCoordinates>() }
   var railHeightPx by remember { mutableFloatStateOf(1f) }
   var activeScrubLetter by remember { mutableStateOf<String?>(null) }
   var activeScrubY by remember { mutableFloatStateOf(0f) }
@@ -473,9 +474,7 @@ fun AppDrawerSheet(
       modifier =
         Modifier.fillMaxSize()
           .graphicsLayer {
-            val offset = pullOffsetPx.floatValue.coerceAtLeast(0f)
-            translationY = offset
-            alpha = (1f - (offset / drawerHeightPx) * 0.28f).coerceIn(0.72f, 1f)
+            translationY = pullOffsetPx.floatValue.coerceAtLeast(0f)
           }
           .nestedScroll(drawerNestedScrollConnection)
           .testTag("app_drawer_sheet"),
@@ -802,8 +801,8 @@ fun AppDrawerSheet(
                       Box(
                         modifier =
                           Modifier.weight(1f)
-                            .onGloballyPositioned { coords ->
-                              itemBoundsMap[suggestedKey] = coords.boundsInRoot()
+                            .onPlaced { coords ->
+                              itemCoordsMap[suggestedKey] = coords
                             },
                         contentAlignment = Alignment.Center,
                       ) {
@@ -824,7 +823,7 @@ fun AppDrawerSheet(
                           },
                           onLongClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            activeContextAnchor = itemBoundsMap[suggestedKey]
+                            activeContextAnchor = itemCoordsMap[suggestedKey]?.takeIf { it.isAttached }?.boundsInRoot()
                             activeContextApp = app
                           },
                         )
@@ -884,16 +883,16 @@ fun AppDrawerSheet(
                     Box(
                       modifier =
                         Modifier.animateItem(
-                          fadeInSpec = tween(180),
-                          fadeOutSpec = tween(120),
+                          fadeInSpec = tween(140),
+                          fadeOutSpec = tween(100),
                           placementSpec =
                             spring(
-                              dampingRatio = 0.8f,
-                              stiffness = Spring.StiffnessMediumLow,
+                              dampingRatio = 0.85f,
+                              stiffness = Spring.StiffnessMedium,
                             ),
                         )
-                          .onGloballyPositioned { coords ->
-                            itemBoundsMap[searchKey] = coords.boundsInRoot()
+                          .onPlaced { coords ->
+                            itemCoordsMap[searchKey] = coords
                           },
                       contentAlignment = Alignment.Center,
                     ) {
@@ -916,7 +915,7 @@ fun AppDrawerSheet(
                         },
                         onLongClick = {
                           haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                          activeContextAnchor = itemBoundsMap[searchKey]
+                          activeContextAnchor = itemCoordsMap[searchKey]?.takeIf { it.isAttached }?.boundsInRoot()
                           activeContextApp = app
                         },
                       )
@@ -1014,13 +1013,13 @@ fun AppDrawerSheet(
                         Box(
                           modifier =
                             Modifier.animateItem(
-                              fadeInSpec = tween(180),
-                              fadeOutSpec = tween(120),
+                              fadeInSpec = tween(140),
+                              fadeOutSpec = tween(100),
                               placementSpec =
-                                spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                                spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
                             )
-                              .onGloballyPositioned { coords ->
-                                itemBoundsMap[recentKey] = coords.boundsInRoot()
+                              .onPlaced { coords ->
+                                itemCoordsMap[recentKey] = coords
                               },
                           contentAlignment = Alignment.Center,
                         ) {
@@ -1037,7 +1036,7 @@ fun AppDrawerSheet(
                             onClick = { onLaunchApp(app) },
                             onLongClick = {
                               haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                              activeContextAnchor = itemBoundsMap[recentKey]
+                              activeContextAnchor = itemCoordsMap[recentKey]?.takeIf { it.isAttached }?.boundsInRoot()
                               activeContextApp = app
                             },
                           )
@@ -1091,16 +1090,16 @@ fun AppDrawerSheet(
                         Box(
                           modifier =
                             Modifier.animateItem(
-                              fadeInSpec = tween(220),
-                              fadeOutSpec = tween(140),
+                              fadeInSpec = tween(140),
+                              fadeOutSpec = tween(100),
                               placementSpec =
                                 spring(
-                                  dampingRatio = 0.78f,
-                                  stiffness = Spring.StiffnessMediumLow,
+                                  dampingRatio = 0.85f,
+                                  stiffness = Spring.StiffnessMedium,
                                 ),
                             )
-                              .onGloballyPositioned { coords ->
-                                itemBoundsMap[app.uniqueKey] = coords.boundsInRoot()
+                              .onPlaced { coords ->
+                                itemCoordsMap[app.uniqueKey] = coords
                               },
                           contentAlignment = Alignment.Center,
                         ) {
@@ -1119,7 +1118,7 @@ fun AppDrawerSheet(
                             onClick = { onLaunchApp(app) },
                             onLongClick = {
                               haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                              activeContextAnchor = itemBoundsMap[app.uniqueKey]
+                              activeContextAnchor = itemCoordsMap[app.uniqueKey]?.takeIf { it.isAttached }?.boundsInRoot()
                               activeContextApp = app
                             },
                           )

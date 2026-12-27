@@ -119,6 +119,7 @@ class AppRepository(
           packageManager.queryIntentActivities(launcherIntent, 0)
         }
 
+      val pixelBuffer = IntArray(ICON_BITMAP_SIZE_PX * ICON_BITMAP_SIZE_PX)
       val loaded =
         resolved
           .mapNotNull { info ->
@@ -139,7 +140,7 @@ class AppRepository(
               iconCache.get(cacheKey)
                 ?: try {
                   val drawable = info.loadIcon(packageManager)
-                  val loadedIcon = buildCachedIcon(drawable, ICON_BITMAP_SIZE_PX)
+                  val loadedIcon = buildCachedIcon(drawable, ICON_BITMAP_SIZE_PX, pixelBuffer)
                   iconCache.put(cacheKey, loadedIcon)
                   loadedIcon
                 } catch (_: Exception) {
@@ -288,7 +289,11 @@ class AppRepository(
     snapshotKeys.filter { it.startsWith(prefix) }.forEach { iconCache.remove(it) }
   }
 
-  private fun buildCachedIcon(drawable: Drawable, sizePx: Int): CachedIcon {
+  private fun buildCachedIcon(
+    drawable: Drawable,
+    sizePx: Int,
+    pixelBuffer: IntArray,
+  ): CachedIcon {
     val tempArgb = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(tempArgb)
     val isAdaptive =
@@ -325,7 +330,7 @@ class AppRepository(
       }
 
     val (transparentEdge, edgeColor) = WallpaperColorExtractor.analyzeIconEdge(tempArgb)
-    val hasTransparency = hasAnyTransparentPixel(tempArgb)
+    val hasTransparency = hasAnyTransparentPixel(tempArgb, pixelBuffer)
     val finalBitmap =
       if (!hasTransparency) {
         val rgb565 = tempArgb.copy(Bitmap.Config.RGB_565, false)
@@ -347,13 +352,14 @@ class AppRepository(
     )
   }
 
-  private fun hasAnyTransparentPixel(bitmap: Bitmap): Boolean {
+  private fun hasAnyTransparentPixel(bitmap: Bitmap, pixelBuffer: IntArray): Boolean {
     val width = bitmap.width
     val height = bitmap.height
-    val pixels = IntArray(width * height)
+    val count = width * height
+    val pixels = if (pixelBuffer.size >= count) pixelBuffer else IntArray(count)
     bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-    for (pixel in pixels) {
-      if ((pixel ushr 24) < 0xFF) return true
+    for (i in 0 until count) {
+      if ((pixels[i] ushr 24) < 0xFF) return true
     }
     return false
   }

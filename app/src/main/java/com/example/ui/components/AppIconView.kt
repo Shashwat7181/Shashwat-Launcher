@@ -52,8 +52,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -221,7 +222,7 @@ fun AppIconView(
   val interactionSource = remember { MutableInteractionSource() }
   val isInteractionPressed by interactionSource.collectIsPressedAsState()
   val isPressed = isInteractionPressed || isExternallyPressed
-  val iconBoundsHolder = remember { arrayOfNulls<Rect>(1) }
+  val layoutCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
   val pressScale =
     animateFloatAsState(
@@ -248,7 +249,8 @@ fun AppIconView(
         indication = ripple(bounded = false, radius = clampedSize * 0.72f),
         onClick = {
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          AppLaunchAnimator.captureSourceBounds(iconBoundsHolder[0])
+          val bounds = layoutCoordsHolder[0]?.takeIf { it.isAttached }?.boundsInRoot()
+          AppLaunchAnimator.captureSourceBounds(bounds)
           onClick()
         },
         onLongClick = onLongClick,
@@ -262,9 +264,7 @@ fun AppIconView(
       modifier
         .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-        .onGloballyPositioned { coords ->
-          iconBoundsHolder[0] = coords.boundsInRoot()
-        }
+        .onPlaced { coords -> layoutCoordsHolder[0] = coords }
         .clip(RoundedCornerShape(16.dp))
         .then(clickModifier)
         .graphicsLayer {
@@ -284,12 +284,18 @@ fun AppIconView(
       Box(
         modifier =
           Modifier.fillMaxSize()
-            .shadow(
-              elevation = if (showElevationShadow) 3.dp else 2.dp,
-              shape = maskShape,
-              clip = false,
-              ambientColor = Color.Black.copy(alpha = 0.24f),
-              spotColor = Color.Black.copy(alpha = 0.30f),
+            .then(
+              if (showElevationShadow) {
+                Modifier.shadow(
+                  elevation = 2.5.dp,
+                  shape = maskShape,
+                  clip = false,
+                  ambientColor = Color.Black.copy(alpha = 0.24f),
+                  spotColor = Color.Black.copy(alpha = 0.30f),
+                )
+              } else {
+                Modifier
+              }
             )
             .clip(maskShape)
             .background(
