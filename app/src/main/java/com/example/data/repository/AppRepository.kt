@@ -291,10 +291,38 @@ class AppRepository(
   private fun buildCachedIcon(drawable: Drawable, sizePx: Int): CachedIcon {
     val tempArgb = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(tempArgb)
-    val previousBounds = drawable.copyBounds()
-    drawable.setBounds(0, 0, sizePx, sizePx)
-    drawable.draw(canvas)
-    drawable.bounds = previousBounds
+    val isAdaptive =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && drawable is AdaptiveIconDrawable) {
+        val bg = drawable.background
+        val fg = drawable.foreground
+        if (bg != null || fg != null) {
+          bg?.let {
+            val prev = it.copyBounds()
+            it.setBounds(0, 0, sizePx, sizePx)
+            it.draw(canvas)
+            it.bounds = prev
+          }
+          fg?.let {
+            val prev = it.copyBounds()
+            it.setBounds(0, 0, sizePx, sizePx)
+            it.draw(canvas)
+            it.bounds = prev
+          }
+          true
+        } else {
+          val previousBounds = drawable.copyBounds()
+          drawable.setBounds(0, 0, sizePx, sizePx)
+          drawable.draw(canvas)
+          drawable.bounds = previousBounds
+          false
+        }
+      } else {
+        val previousBounds = drawable.copyBounds()
+        drawable.setBounds(0, 0, sizePx, sizePx)
+        drawable.draw(canvas)
+        drawable.bounds = previousBounds
+        false
+      }
 
     val (transparentEdge, edgeColor) = WallpaperColorExtractor.analyzeIconEdge(tempArgb)
     val hasTransparency = hasAnyTransparentPixel(tempArgb)
@@ -311,12 +339,7 @@ class AppRepository(
         tempArgb
       }
 
-    val isLegacy =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        drawable !is AdaptiveIconDrawable || transparentEdge
-      } else {
-        transparentEdge
-      }
+    val isLegacy = if (isAdaptive) false else transparentEdge
     return CachedIcon(
       bitmap = finalBitmap.asImageBitmap(),
       edgeColorArgb = edgeColor,

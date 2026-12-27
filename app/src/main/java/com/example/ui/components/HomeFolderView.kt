@@ -144,22 +144,44 @@ fun HomeFolderIcon(
             ) {
               for (c in 0..1) {
                 val app = miniApps.getOrNull(r * 2 + c)
+                val isCircularMini =
+                  app != null && isCircularPreferredIcon(app.packageName, app.label)
+                val miniShape = if (isCircularMini) CircleShape else SquircleShape
+                val miniBg =
+                  when {
+                    app == null -> Color.Transparent
+                    isCircularMini -> Color.White
+                    app.isLegacyIcon -> Color(app.edgeColorArgb ?: 0xFFFFFFFFL)
+                    else -> Color.Transparent
+                  }
                 Box(
                   modifier =
                     Modifier.weight(1f)
-                      .clip(RoundedCornerShape(5.dp))
-                      .background(
-                        if (app != null) Color.White.copy(alpha = 0.14f) else Color.Transparent
-                      ),
+                      .clip(miniShape)
+                      .background(miniBg),
                   contentAlignment = Alignment.Center,
                 ) {
                   if (app?.icon != null) {
-                    Image(
-                      bitmap = app.icon,
-                      contentDescription = null,
-                      contentScale = ContentScale.Crop,
-                      modifier = Modifier.fillMaxSize(),
-                    )
+                    if (app.isLegacyIcon) {
+                      Image(
+                        bitmap = app.icon,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(if (isCircularMini) 1.dp else 2.dp),
+                      )
+                    } else {
+                      val zoom = if (isCircularMini) 1.36f else 1.32f
+                      Image(
+                        bitmap = app.icon,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier =
+                          Modifier.fillMaxSize().graphicsLayer {
+                            scaleX = zoom
+                            scaleY = zoom
+                          },
+                      )
+                    }
                   } else if (app != null) {
                     Text(
                       text = app.label.firstOrNull()?.uppercaseChar()?.toString() ?: "A",
@@ -385,6 +407,7 @@ fun HomeFolderDialog(
             ) {
               AppIconView(
                 label = app.label,
+                packageName = app.packageName,
                 iconBitmap = app.icon,
                 edgeColorArgb = app.edgeColorArgb,
                 isLegacyIcon = app.isLegacyIcon,

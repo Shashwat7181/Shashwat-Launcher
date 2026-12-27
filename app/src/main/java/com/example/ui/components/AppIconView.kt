@@ -2,7 +2,9 @@ package com.example.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -23,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -39,13 +40,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -82,18 +81,8 @@ enum class IconShapeOption(val displayName: String) {
   TEARDROP("Teardrop"),
 }
 
-/** Smooth continuous superellipse approximating Microsoft Launcher's squircle mask. */
-val SquircleShape: Shape = GenericShape { size, _ ->
-  val w = size.width
-  val h = size.height
-  val k = 0.08f
-  moveTo(w * 0.5f, 0f)
-  cubicTo(w * (1f - k), 0f, w, h * k, w, h * 0.5f)
-  cubicTo(w, h * (1f - k), w * (1f - k), h, w * 0.5f, h)
-  cubicTo(w * k, h, 0f, h * (1f - k), 0f, h * 0.5f)
-  cubicTo(0f, h * k, w * k, 0f, w * 0.5f, 0f)
-  close()
-}
+/** Smooth Samsung One UI 7 Super-Squircle mask (~36% continuous corner radius). */
+val SquircleShape: Shape = RoundedCornerShape(percent = 36)
 
 /** Classic Microsoft / Android teardrop mask with a crisp lower-right corner. */
 val TeardropShape: Shape =
@@ -106,11 +95,17 @@ val TeardropShape: Shape =
 
 fun IconShapeOption.toComposeShape(): Shape =
   when (this) {
-    IconShapeOption.SYSTEM_DEFAULT -> RectangleShape
+    IconShapeOption.SYSTEM_DEFAULT -> SquircleShape
     IconShapeOption.CIRCLE -> CircleShape
     IconShapeOption.SQUIRCLE -> SquircleShape
     IconShapeOption.TEARDROP -> TeardropShape
   }
+
+internal fun isCircularPreferredIcon(packageName: String?, label: String): Boolean {
+  val pkg = packageName?.trim()?.lowercase().orEmpty()
+  if (pkg == "com.android.chrome" || pkg.startsWith("com.chrome.")) return true
+  return label.trim().equals("Chrome", ignoreCase = true)
+}
 
 /**
  * Converts an Android [Drawable] to a bounded [ImageBitmap] once and caches it
@@ -123,11 +118,40 @@ private fun drawableToBoundedBitmapWithEdge(
   val size = targetSizePx.coerceIn(48, 256)
   val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
   val canvas = Canvas(bitmap)
-  val previousBounds = drawable.copyBounds()
-  drawable.setBounds(0, 0, size, size)
-  drawable.draw(canvas)
-  drawable.bounds = previousBounds
-  val (isLegacy, edgeColor) = WallpaperColorExtractor.analyzeIconEdge(bitmap)
+  val isAdaptive =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && drawable is AdaptiveIconDrawable) {
+      val bg = drawable.background
+      val fg = drawable.foreground
+      if (bg != null || fg != null) {
+        bg?.let {
+          val prev = it.copyBounds()
+          it.setBounds(0, 0, size, size)
+          it.draw(canvas)
+          it.bounds = prev
+        }
+        fg?.let {
+          val prev = it.copyBounds()
+          it.setBounds(0, 0, size, size)
+          it.draw(canvas)
+          it.bounds = prev
+        }
+        true
+      } else {
+        val previousBounds = drawable.copyBounds()
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        drawable.bounds = previousBounds
+        false
+      }
+    } else {
+      val previousBounds = drawable.copyBounds()
+      drawable.setBounds(0, 0, size, size)
+      drawable.draw(canvas)
+      drawable.bounds = previousBounds
+      false
+    }
+  val (transparentEdge, edgeColor) = WallpaperColorExtractor.analyzeIconEdge(bitmap)
+  val isLegacy = if (isAdaptive) false else transparentEdge
   return Triple(bitmap.asImageBitmap(), isLegacy, edgeColor)
 }
 
@@ -141,6 +165,7 @@ private fun drawableToBoundedBitmapWithEdge(
 fun AppIconView(
   label: String,
   modifier: Modifier = Modifier,
+  packageName: String? = null,
   iconDrawable: Drawable? = null,
   iconBitmap: ImageBitmap? = null,
   edgeColorArgb: Long? = null,
@@ -162,8 +187,8 @@ fun AppIconView(
 ) {
   val acrylic = FluentTheme.acrylic
   val clampedSize = iconSize.coerceIn(44.dp, 64.dp)
-  val maskShape = iconShape.toComposeShape()
-  val isMasked = iconShape != IconShapeOption.SYSTEM_DEFAULT
+  val isCircularChrome = remember(packageName, label) { isCircularPreferredIcon(packageName, label) }
+  val maskShape = if (isCircularChrome) CircleShape else iconShape.toComposeShape()
   val density = LocalDensity.current
   val targetPx = remember(clampedSize, density) { with(density) { clampedSize.roundToPx() } }
 
@@ -178,9 +203,14 @@ fun AppIconView(
   val resolvedBitmap = iconBitmap ?: resolvedDrawableData?.first
   val resolvedLegacy = if (iconBitmap != null) isLegacyIcon else (resolvedDrawableData?.second ?: false)
   val resolvedEdgeColor =
-    remember(edgeColorArgb, resolvedDrawableData, resolvedBitmap) {
-      val argb = edgeColorArgb ?: resolvedDrawableData?.third
-      if (argb != null) Color(argb) else Color(0xFF243447)
+    remember(edgeColorArgb, resolvedDrawableData, resolvedBitmap, isCircularChrome) {
+      if (isCircularChrome) {
+        Color.White
+      } else {
+        val argb = edgeColorArgb ?: resolvedDrawableData?.third
+        val sampled = if (argb != null) Color(argb) else Color.White
+        if (sampled.alpha < 0.99f) Color.White else sampled
+      }
     }
 
   val haptics = LocalHapticFeedback.current
@@ -244,80 +274,51 @@ fun AppIconView(
     verticalArrangement = Arrangement.Center,
   ) {
     Box(
-      modifier =
-        Modifier.size(clampedSize)
-          .then(
-            if (showElevationShadow) {
-              Modifier.drawBehind {
-                // Soft contact shadow grounded beneath dock icons without clipping artifacts
-                val shadowCenter = Offset(size.width * 0.5f, size.height * 0.62f)
-                val shadowRadius = size.minDimension * 0.60f
-                drawCircle(
-                  brush =
-                    Brush.radialGradient(
-                      colors = listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent),
-                      center = shadowCenter,
-                      radius = shadowRadius,
-                    ),
-                  radius = shadowRadius,
-                  center = shadowCenter,
-                )
-              }
-            } else {
-              Modifier
-            }
-          ),
+      modifier = Modifier.size(clampedSize),
       contentAlignment = Alignment.Center,
     ) {
-      val uniformBoxShape = RoundedCornerShape(16.dp)
-      val containerShape =
-        when {
-          resolvedLegacy && (iconShape == IconShapeOption.CIRCLE || iconShape == IconShapeOption.TEARDROP) -> maskShape
-          resolvedLegacy -> uniformBoxShape
-          isMasked -> maskShape
-          else -> uniformBoxShape
-        }
-      val containerBackground =
-        when {
-          resolvedBitmap == null -> Color.Transparent
-          resolvedLegacy -> Color.White.copy(alpha = 0.12f)
-          isMasked -> resolvedEdgeColor
-          else -> Color.Transparent
-        }
-
       Box(
         modifier =
           Modifier.fillMaxSize()
-            .clip(containerShape)
-            .background(containerBackground),
+            .shadow(
+              elevation = if (showElevationShadow) 3.dp else 2.dp,
+              shape = maskShape,
+              clip = false,
+              ambientColor = Color.Black.copy(alpha = 0.28f),
+              spotColor = Color.Black.copy(alpha = 0.34f),
+            )
+            .clip(maskShape)
+            .background(if (resolvedBitmap != null) resolvedEdgeColor else Color.Transparent),
         contentAlignment = Alignment.Center,
       ) {
         if (resolvedBitmap != null) {
-          val innerPadding =
-            when {
-              resolvedLegacy -> 5.dp
-              isMasked -> 1.dp
-              else -> 0.dp
-            }
-          Image(
-            bitmap = resolvedBitmap,
-            contentDescription = null,
-            modifier =
-              Modifier.fillMaxSize()
-                .then(
-                  if (innerPadding > 0.dp) {
-                    Modifier.padding(innerPadding).clip(containerShape)
-                  } else {
-                    Modifier.clip(containerShape)
-                  }
-                ),
-            contentScale = if (resolvedLegacy) ContentScale.Fit else ContentScale.Crop,
-          )
+          if (resolvedLegacy) {
+            val innerPadding =
+              if (isCircularChrome) 2.dp else (clampedSize * 0.11f).coerceAtLeast(5.dp)
+            Image(
+              bitmap = resolvedBitmap,
+              contentDescription = null,
+              modifier = Modifier.fillMaxSize().padding(innerPadding),
+              contentScale = ContentScale.Fit,
+            )
+          } else {
+            val adaptiveZoom = if (isCircularChrome) 1.36f else 1.32f
+            Image(
+              bitmap = resolvedBitmap,
+              contentDescription = null,
+              modifier =
+                Modifier.fillMaxSize().graphicsLayer {
+                  scaleX = adaptiveZoom
+                  scaleY = adaptiveZoom
+                },
+              contentScale = ContentScale.Crop,
+            )
+          }
         } else {
           Box(
             modifier =
               Modifier.fillMaxSize()
-                .clip(if (isMasked) maskShape else uniformBoxShape)
+                .clip(maskShape)
                 .background(fallbackTint),
             contentAlignment = Alignment.Center,
           ) {

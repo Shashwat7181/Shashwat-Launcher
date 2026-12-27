@@ -125,12 +125,13 @@ object WallpaperColorExtractor {
   /**
    * Computes a clean container background tint from the outer perimeter of an icon bitmap,
    * returning both whether the icon appears legacy/non-adaptive (transparent outer ring)
-   * and the blended ARGB fill color so legacy icons never sit inside stark white boxes.
+   * and an opaque ARGB fill color matching Samsung One UI 7 styling (solid edge color
+   * when uniform, crisp pure white or sleek dark slate for multicolor/white icons).
    */
   fun analyzeIconEdge(bitmap: Bitmap): Pair<Boolean, Long> {
     val w = bitmap.width
     val h = bitmap.height
-    if (w < 8 || h < 8) return false to 0xFF1F2A3AL
+    if (w < 8 || h < 8) return false to 0xFFFFFFFFL
 
     val cornerInset = (minOf(w, h) * 0.08f).toInt().coerceAtLeast(1)
     val corners =
@@ -147,6 +148,12 @@ object WallpaperColorExtractor {
     var edgeG = 0L
     var edgeB = 0L
     var edgeCount = 0
+    var minEdgeR = 255
+    var maxEdgeR = 0
+    var minEdgeG = 255
+    var maxEdgeG = 0
+    var minEdgeB = 255
+    var maxEdgeB = 0
 
     var bodyR = 0L
     var bodyG = 0L
@@ -173,6 +180,12 @@ object WallpaperColorExtractor {
             edgeG += g
             edgeB += b
             edgeCount++
+            if (r < minEdgeR) minEdgeR = r
+            if (r > maxEdgeR) maxEdgeR = r
+            if (g < minEdgeG) minEdgeG = g
+            if (g > maxEdgeG) maxEdgeG = g
+            if (b < minEdgeB) minEdgeB = b
+            if (b > maxEdgeB) maxEdgeB = b
           } else {
             bodyR += r
             bodyG += g
@@ -185,38 +198,39 @@ object WallpaperColorExtractor {
       y += stepY
     }
 
-    val finalR: Int
-    val finalG: Int
-    val finalB: Int
+    val totalCount = edgeCount + bodyCount
+    if (totalCount == 0) return isLegacy to 0xFFFFFFFFL
+
+    val totalR = ((edgeR + bodyR) / totalCount).toInt().coerceIn(0, 255)
+    val totalG = ((edgeG + bodyG) / totalCount).toInt().coerceIn(0, 255)
+    val totalB = ((edgeB + bodyB) / totalCount).toInt().coerceIn(0, 255)
+    val totalLum = (0.299f * totalR + 0.587f * totalG + 0.114f * totalB) / 255f
+    val hsv = FloatArray(3)
+    AndroidColor.RGBToHSV(totalR, totalG, totalB, hsv)
+    val highContrastNeutral =
+      if (totalLum > 0.84f && hsv[1] < 0.20f) 0xFF1F2329L else 0xFFFFFFFFL
+
     if (edgeCount >= 4) {
-      finalR = (edgeR / edgeCount).toInt().coerceIn(0, 255)
-      finalG = (edgeG / edgeCount).toInt().coerceIn(0, 255)
-      finalB = (edgeB / edgeCount).toInt().coerceIn(0, 255)
-    } else if (bodyCount > 0) {
-      // Soften the sampled body color slightly so foreground glyphs pop cleanly
-      val hsv = FloatArray(3)
-      AndroidColor.RGBToHSV(
-        (bodyR / bodyCount).toInt().coerceIn(0, 255),
-        (bodyG / bodyCount).toInt().coerceIn(0, 255),
-        (bodyB / bodyCount).toInt().coerceIn(0, 255),
-        hsv,
-      )
-      hsv[1] = (hsv[1] * 0.45f).coerceIn(0f, 0.55f)
-      hsv[2] = if (hsv[2] > 0.72f) 0.24f else 0.90f
-      val adjusted = AndroidColor.HSVToColor(hsv)
-      return isLegacy to (0xFF000000L or (adjusted.toLong() and 0x00FFFFFFL))
-    } else {
-      return isLegacy to 0xFF1F2A3AL
+      val spreadR = maxEdgeR - minEdgeR
+      val spreadG = maxEdgeG - minEdgeG
+      val spreadB = maxEdgeB - minEdgeB
+      val isUniformEdge = spreadR <= 42 && spreadG <= 42 && spreadB <= 42
+      if (isLegacy && !isUniformEdge) {
+        return true to highContrastNeutral
+      }
+      val finalR = (edgeR / edgeCount).toInt().coerceIn(0, 255)
+      val finalG = (edgeG / edgeCount).toInt().coerceIn(0, 255)
+      val finalB = (edgeB / edgeCount).toInt().coerceIn(0, 255)
+      val luminance = (0.299f * finalR + 0.587f * finalG + 0.114f * finalB) / 255f
+      val outColor =
+        if (isLegacy && luminance > 0.90f) {
+          0xFFFFFFFFL
+        } else {
+          0xFF000000L or ((finalR.toLong() shl 16) or (finalG.toLong() shl 8) or finalB.toLong())
+        }
+      return isLegacy to outColor
     }
 
-    // If the edge is pure near-white, add a subtle cool-slate softening so it isn't stark
-    val luminance = (0.299f * finalR + 0.587f * finalG + 0.114f * finalB) / 255f
-    val outColor =
-      if (isLegacy && luminance > 0.94f) {
-        0xFFE8EEF5L
-      } else {
-        0xFF000000L or ((finalR.toLong() shl 16) or (finalG.toLong() shl 8) or finalB.toLong())
-      }
-    return isLegacy to outColor
+    return isLegacy to highContrastNeutral
   }
 }
