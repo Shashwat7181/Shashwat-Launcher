@@ -104,6 +104,20 @@ data class AppUsageStat(
   val lastOpenedMillis: Long = 0L,
 )
 
+enum class WidgetSizePreset(val displayName: String, val heightDp: Int) {
+  SMALL("Small", 110),
+  MEDIUM("Medium", 180),
+  TALL("Tall", 280),
+}
+
+@Immutable
+data class HomeWidgetRecord(
+  val appWidgetId: Int,
+  val providerPackage: String,
+  val providerClass: String,
+  val sizePreset: WidgetSizePreset = WidgetSizePreset.MEDIUM,
+)
+
 @Immutable
 data class LauncherPreferences(
   val themeMode: LauncherThemeMode = LauncherThemeMode.TRANSPARENT,
@@ -121,6 +135,7 @@ data class LauncherPreferences(
   val pinnedHomeApps: List<PinnedApp> = emptyList(),
   val pinnedShortcuts: List<PinnedShortcut> = emptyList(),
   val homeFolders: List<HomeFolder> = emptyList(),
+  val homeWidgets: List<HomeWidgetRecord> = emptyList(),
   val swipeUpShortcuts: Map<String, String> = emptyMap(),
   val hiddenApps: Set<String> = emptySet(),
   val hasVaultPin: Boolean = false,

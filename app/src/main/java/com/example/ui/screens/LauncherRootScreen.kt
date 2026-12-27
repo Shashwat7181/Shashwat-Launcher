@@ -38,13 +38,22 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import android.app.Activity
+import android.appwidget.AppWidgetProviderInfo
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.example.data.model.WidgetSizePreset
 import com.example.service.ScreenLockAccessibilityService
 import com.example.ui.components.DefaultWallpaperCanvas
 import com.example.ui.components.HiddenAppsVaultDialog
+import com.example.ui.components.WidgetPickerSheet
 import com.example.ui.viewmodel.LauncherUiState
 import com.example.ui.viewmodel.LauncherViewModel
 import com.example.ui.viewmodel.SettingsSection
+import com.example.util.LauncherWidgetHost
 import com.example.util.SystemControls
+import com.example.util.WidgetPickerItem
 import java.io.File
 import kotlinx.coroutines.launch
 
@@ -62,6 +71,7 @@ import kotlinx.coroutines.launch
 fun LauncherRootScreen(
   state: LauncherUiState,
   viewModel: LauncherViewModel,
+  widgetHost: LauncherWidgetHost,
 ) {
   val context = LocalContext.current
   val haptics = LocalHapticFeedback.current
@@ -104,6 +114,107 @@ fun LauncherRootScreen(
       }
     }
 
+  var pendingWidgetId by remember { mutableStateOf<Int?>(null) }
+  var pendingWidgetInfo by remember { mutableStateOf<AppWidgetProviderInfo?>(null) }
+
+  fun defaultSizePresetFor(info: AppWidgetProviderInfo): WidgetSizePreset {
+    val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+    val minHeightDp = (info.minHeight / density).toInt()
+    return when {
+      minHeightDp <= 125 -> WidgetSizePreset.SMALL
+      minHeightDp <= 220 -> WidgetSizePreset.MEDIUM
+      else -> WidgetSizePreset.TALL
+    }
+  }
+
+  fun finalizeWidgetAdd(appWidgetId: Int, info: AppWidgetProviderInfo) {
+    val component = info.provider
+    if (component == null) {
+      widgetHost.deleteWidgetId(appWidgetId)
+      pendingWidgetId = null
+      pendingWidgetInfo = null
+      viewModel.showSnackbar("Unable to add widget.")
+      return
+    }
+    viewModel.addHomeWidget(
+      appWidgetId = appWidgetId,
+      providerPackage = component.packageName,
+      providerClass = component.className,
+      sizePreset = defaultSizePresetFor(info),
+    )
+    pendingWidgetId = null
+    pendingWidgetInfo = null
+  }
+
+  val configureWidgetLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+      val widgetId = pendingWidgetId
+      val info = pendingWidgetInfo
+      if (result.resultCode == Activity.RESULT_OK && widgetId != null && info != null) {
+        finalizeWidgetAdd(widgetId, info)
+      } else {
+        if (widgetId != null) widgetHost.deleteWidgetId(widgetId)
+        pendingWidgetId = null
+        pendingWidgetInfo = null
+      }
+    }
+
+  fun proceedAfterBind(appWidgetId: Int, info: AppWidgetProviderInfo) {
+    val configureIntent = widgetHost.createConfigureIntent(context, appWidgetId, info)
+    if (configureIntent != null) {
+      try {
+        pendingWidgetId = appWidgetId
+        pendingWidgetInfo = info
+        configureWidgetLauncher.launch(configureIntent)
+      } catch (_: Exception) {
+        finalizeWidgetAdd(appWidgetId, info)
+      }
+    } else {
+      finalizeWidgetAdd(appWidgetId, info)
+    }
+  }
+
+  val bindWidgetLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+      val widgetId = pendingWidgetId
+      val info = pendingWidgetInfo
+      if (result.resultCode == Activity.RESULT_OK && widgetId != null && info != null) {
+        proceedAfterBind(widgetId, info)
+      } else {
+        if (widgetId != null) widgetHost.deleteWidgetId(widgetId)
+        pendingWidgetId = null
+        pendingWidgetInfo = null
+      }
+    }
+
+  val onSelectWidgetFromPicker: (WidgetPickerItem) -> Unit = { item ->
+    val component = item.providerInfo.provider
+    if (component == null) {
+      viewModel.showSnackbar("Widget provider unavailable.")
+    } else {
+      val appWidgetId = widgetHost.allocateWidgetId()
+      val boundImmediately = widgetHost.tryBindWidget(appWidgetId, component)
+      if (boundImmediately) {
+        proceedAfterBind(appWidgetId, item.providerInfo)
+      } else {
+        try {
+          pendingWidgetId = appWidgetId
+          pendingWidgetInfo = item.providerInfo
+          bindWidgetLauncher.launch(widgetHost.createBindIntent(appWidgetId, component))
+        } catch (_: Exception) {
+          widgetHost.deleteWidgetId(appWidgetId)
+          pendingWidgetId = null
+          pendingWidgetInfo = null
+          viewModel.showSnackbar("Could not request widget permission.")
+        }
+      }
+    }
+  }
+
   val launchWallpaperPicker: () -> Unit = {
     photoPickerLauncher.launch(
       PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -128,6 +239,7 @@ fun LauncherRootScreen(
   // Always keep Back inside the launcher and return smoothly to Center Home Screen
   BackHandler(enabled = true) {
     when {
+      state.isWidgetPickerOpen -> viewModel.closeWidgetPicker()
       state.isVaultDialogOpen -> viewModel.closeVaultDialog()
       state.isSettingsOpen && state.settingsSection != SettingsSection.OVERVIEW ->
         viewModel.selectSettingsSection(SettingsSection.OVERVIEW)
@@ -220,6 +332,7 @@ fun LauncherRootScreen(
         1 ->
           HomeWorkspacePage(
             state = state,
+            widgetHost = widgetHost,
             currentPage = pagerState.currentPage,
             onSwipeUpOpenDrawer = {
               haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -253,6 +366,12 @@ fun LauncherRootScreen(
             onSetCustomizationBarVisible = viewModel::setCustomizationBarVisible,
             onOpenWallpaperPicker = { viewModel.openSettings(SettingsSection.WALLPAPER) },
             onOpenThemes = { viewModel.openSettings(SettingsSection.THEME) },
+            onOpenWidgets = viewModel::openWidgetPicker,
+            onResizeWidget = viewModel::resizeHomeWidget,
+            onRemoveWidget = { appWidgetId ->
+              widgetHost.deleteWidgetId(appWidgetId)
+              viewModel.removeHomeWidget(appWidgetId)
+            },
             onOpenHiddenVault = viewModel::openVaultDialog,
             onOpenSettings = { viewModel.openSettings(SettingsSection.OVERVIEW) },
             onToggleTorch = viewModel::toggleTorch,
@@ -352,6 +471,15 @@ fun LauncherRootScreen(
         onLaunchApp = viewModel::launchApp,
         onUnhideApp = viewModel::unhideApp,
         onDismiss = viewModel::closeVaultDialog,
+      )
+    }
+
+    // 5b. Fluent Widgets Picker Bottom Sheet
+    if (state.isWidgetPickerOpen) {
+      WidgetPickerSheet(
+        widgetHost = widgetHost,
+        onSelectWidget = onSelectWidgetFromPicker,
+        onDismiss = viewModel::closeWidgetPicker,
       )
     }
 

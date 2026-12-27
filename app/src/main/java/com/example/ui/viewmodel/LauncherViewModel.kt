@@ -13,11 +13,13 @@ import com.example.data.model.AppInfo
 import com.example.data.model.AppShortcutItem
 import com.example.data.model.HomeClockStyle
 import com.example.data.model.HomeFolder
+import com.example.data.model.HomeWidgetRecord
 import com.example.data.model.LauncherPreferences
 import com.example.data.model.PinnedApp
 import com.example.data.model.PinnedShortcut
 import com.example.data.model.StickyNote
 import com.example.data.model.WallpaperState
+import com.example.data.model.WidgetSizePreset
 import com.example.data.repository.AppRepository
 import com.example.data.repository.LauncherPreferencesRepository
 import com.example.data.repository.WallpaperRepository
@@ -84,6 +86,7 @@ data class LauncherUiState(
   val isAccessibilityLockEnabled: Boolean = false,
   val isDefaultLauncher: Boolean = false,
   val isVaultDialogOpen: Boolean = false,
+  val isWidgetPickerOpen: Boolean = false,
   val isCustomizationBarVisible: Boolean = false,
   val isTorchOn: Boolean = false,
   val isAutoRotateOn: Boolean = false,
@@ -432,6 +435,53 @@ class LauncherViewModel(
     _uiState.update { it.copy(isVaultDialogOpen = false) }
   }
 
+  fun openWidgetPicker() {
+    _uiState.update {
+      it.copy(
+        isWidgetPickerOpen = true,
+        isCustomizationBarVisible = false,
+        isDrawerOpen = false,
+      )
+    }
+  }
+
+  fun closeWidgetPicker() {
+    _uiState.update { it.copy(isWidgetPickerOpen = false) }
+  }
+
+  fun addHomeWidget(
+    appWidgetId: Int,
+    providerPackage: String,
+    providerClass: String,
+    sizePreset: WidgetSizePreset,
+  ) {
+    viewModelScope.launch {
+      preferencesRepository.addHomeWidget(
+        HomeWidgetRecord(
+          appWidgetId = appWidgetId,
+          providerPackage = providerPackage,
+          providerClass = providerClass,
+          sizePreset = sizePreset,
+        )
+      )
+      _uiState.update { it.copy(isWidgetPickerOpen = false) }
+      showSnackbar("Widget added to Home screen.")
+    }
+  }
+
+  fun resizeHomeWidget(appWidgetId: Int, sizePreset: WidgetSizePreset) {
+    viewModelScope.launch {
+      preferencesRepository.updateHomeWidgetSize(appWidgetId, sizePreset)
+    }
+  }
+
+  fun removeHomeWidget(appWidgetId: Int) {
+    viewModelScope.launch {
+      preferencesRepository.removeHomeWidget(appWidgetId)
+      showSnackbar("Widget removed.")
+    }
+  }
+
   fun openSettings(section: SettingsSection = SettingsSection.OVERVIEW) {
     _uiState.update {
       it.copy(
@@ -464,6 +514,7 @@ class LauncherViewModel(
         isSettingsOpen = false,
         settingsSection = SettingsSection.OVERVIEW,
         isVaultDialogOpen = false,
+        isWidgetPickerOpen = false,
         isCustomizationBarVisible = false,
         homeReturnNonce = it.homeReturnNonce + 1,
       )

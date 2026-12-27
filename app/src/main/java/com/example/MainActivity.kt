@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.screens.LauncherRootScreen
 import com.example.ui.theme.ShashwatLauncherTheme
 import com.example.ui.viewmodel.LauncherViewModel
+import com.example.util.LauncherWidgetHost
 
 class MainActivity : ComponentActivity() {
 
@@ -26,8 +27,11 @@ class MainActivity : ComponentActivity() {
     LauncherViewModel.factory(application)
   }
 
+  private lateinit var widgetHost: LauncherWidgetHost
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    widgetHost = LauncherWidgetHost(this)
     WindowCompat.setDecorFitsSystemWindows(window, false)
     enableEdgeToEdge()
 
@@ -71,9 +75,20 @@ class MainActivity : ComponentActivity() {
         LauncherRootScreen(
           state = state,
           viewModel = launcherViewModel,
+          widgetHost = widgetHost,
         )
       }
     }
+  }
+
+  override fun onStart() {
+    super.onStart()
+    widgetHost.startListening()
+  }
+
+  override fun onStop() {
+    super.onStop()
+    widgetHost.stopListening()
   }
 
   /**

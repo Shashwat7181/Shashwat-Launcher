@@ -93,6 +93,16 @@ import com.example.ui.theme.FluentTheme
 import com.example.ui.theme.HomeDateTextStyle
 import com.example.ui.viewmodel.LauncherUiState
 import com.example.util.SystemControls
+import android.widget.FrameLayout
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.data.model.HomeWidgetRecord
+import com.example.data.model.WidgetSizePreset
+import com.example.util.LauncherWidgetHost
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -119,6 +129,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun HomeWorkspacePage(
   state: LauncherUiState,
+  widgetHost: LauncherWidgetHost,
   currentPage: Int,
   onSwipeUpOpenDrawer: () -> Unit,
   onSwipeDownNotifications: () -> Unit,
@@ -146,6 +157,9 @@ fun HomeWorkspacePage(
   onSetCustomizationBarVisible: (Boolean) -> Unit,
   onOpenWallpaperPicker: () -> Unit,
   onOpenThemes: () -> Unit,
+  onOpenWidgets: () -> Unit,
+  onResizeWidget: (Int, WidgetSizePreset) -> Unit,
+  onRemoveWidget: (Int) -> Unit,
   onOpenHiddenVault: () -> Unit,
   onOpenSettings: () -> Unit,
   onToggleTorch: () -> Unit,
@@ -191,6 +205,7 @@ fun HomeWorkspacePage(
   var rootCenterInRoot by remember { mutableStateOf<Offset?>(null) }
   var shortcutTargetSourcePkg by remember { mutableStateOf<String?>(null) }
   var folderMergeSourcePkg by remember { mutableStateOf<String?>(null) }
+  var selectedWidgetId by remember { mutableStateOf<Int?>(null) }
   var verticalDragSum by remember { mutableFloatStateOf(0f) }
 
   // Drag-to-folder hit-test state
@@ -225,6 +240,7 @@ fun HomeWorkspacePage(
             onTap = {
               if (isDockExpanded) isDockExpanded = false
               if (state.isCustomizationBarVisible) onSetCustomizationBarVisible(false)
+              if (selectedWidgetId != null) selectedWidgetId = null
             },
             onDoubleTap = { onDoubleTapEmptySpace() },
             onLongPress = {
@@ -335,7 +351,7 @@ fun HomeWorkspacePage(
         }
       }
 
-      // Pinned Home Folders & Apps Grid (4x5 or 5x6)
+      // Active Android Widgets (below the clock) + Pinned Home Grid (4x5 or 5x6)
       val columns = prefs.gridColumns.coerceIn(4, 5)
       val maxRows = prefs.gridRows.coerceIn(5, 6)
       val maxSlots = columns * maxRows
@@ -349,11 +365,57 @@ fun HomeWorkspacePage(
         }
       val rows = homeItems.chunked(columns)
 
-      Box(
-        modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp),
-        contentAlignment = Alignment.BottomCenter,
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .weight(1f)
+            .padding(horizontal = 12.dp)
+            .then(
+              if (prefs.homeWidgets.isNotEmpty()) Modifier.verticalScroll(rememberScrollState())
+              else Modifier
+            ),
+        verticalArrangement =
+          if (prefs.homeWidgets.isNotEmpty()) Arrangement.Top else Arrangement.Bottom,
       ) {
-        if (homeItems.isEmpty()) {
+        if (prefs.homeWidgets.isNotEmpty()) {
+          Column(
+            modifier =
+              Modifier.fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            prefs.homeWidgets.forEach { widgetRecord ->
+              HomeAppWidgetCard(
+                record = widgetRecord,
+                widgetHost = widgetHost,
+                isToolbarVisible = selectedWidgetId == widgetRecord.appWidgetId,
+                onLongPress = {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  selectedWidgetId = widgetRecord.appWidgetId
+                },
+                onDismissToolbar = {
+                  if (selectedWidgetId == widgetRecord.appWidgetId) selectedWidgetId = null
+                },
+                onResize = { newSize ->
+                  onResizeWidget(widgetRecord.appWidgetId, newSize)
+                },
+                onRemove = {
+                  selectedWidgetId = null
+                  onRemoveWidget(widgetRecord.appWidgetId)
+                },
+              )
+            }
+          }
+          Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        Box(
+          modifier =
+            Modifier.fillMaxWidth()
+              .then(if (prefs.homeWidgets.isEmpty()) Modifier.weight(1f) else Modifier),
+          contentAlignment = Alignment.BottomCenter,
+        ) {
+          if (homeItems.isEmpty() && prefs.homeWidgets.isEmpty()) {
           Column(
             modifier = Modifier.align(Alignment.Center).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -608,6 +670,7 @@ fun HomeWorkspacePage(
           }
         }
       }
+      }
 
       // Subtle 2-page indicator dots above the search pill
       Row(
@@ -735,13 +798,14 @@ fun HomeWorkspacePage(
         alphaOverride = 0.92f,
       ) {
         Row(
-          modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp),
+          modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 4.dp),
           horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
           CustomizationAction(
             icon = Icons.Rounded.Wallpaper,
             label = "Wallpaper",
             testTag = "customize_wallpaper",
+            modifier = Modifier.weight(1f),
             onClick = {
               onSetCustomizationBarVisible(false)
               onOpenWallpaperPicker()
@@ -751,15 +815,27 @@ fun HomeWorkspacePage(
             icon = Icons.Rounded.Palette,
             label = "Themes",
             testTag = "customize_themes",
+            modifier = Modifier.weight(1f),
             onClick = {
               onSetCustomizationBarVisible(false)
               onOpenThemes()
             },
           )
           CustomizationAction(
+            icon = Icons.Rounded.Widgets,
+            label = "Widgets",
+            testTag = "customize_widgets",
+            modifier = Modifier.weight(1f),
+            onClick = {
+              onSetCustomizationBarVisible(false)
+              onOpenWidgets()
+            },
+          )
+          CustomizationAction(
             icon = Icons.Rounded.VisibilityOff,
             label = "Hidden",
             testTag = "customize_hidden",
+            modifier = Modifier.weight(1f),
             onClick = {
               onSetCustomizationBarVisible(false)
               onOpenHiddenVault()
@@ -769,6 +845,7 @@ fun HomeWorkspacePage(
             icon = Icons.Rounded.Settings,
             label = "Settings",
             testTag = "customize_settings",
+            modifier = Modifier.weight(1f),
             onClick = {
               onSetCustomizationBarVisible(false)
               onOpenSettings()
@@ -953,25 +1030,195 @@ fun HomeWorkspacePage(
 }
 
 @Composable
+private fun HomeAppWidgetCard(
+  record: HomeWidgetRecord,
+  widgetHost: LauncherWidgetHost,
+  isToolbarVisible: Boolean,
+  onLongPress: () -> Unit,
+  onDismissToolbar: () -> Unit,
+  onResize: (WidgetSizePreset) -> Unit,
+  onRemove: () -> Unit,
+) {
+  val acrylic = FluentTheme.acrylic
+  val providerInfo =
+    remember(record.appWidgetId, record.providerPackage, record.providerClass) {
+      widgetHost.getProviderInfo(record.appWidgetId)
+        ?: widgetHost.findProviderInfo(record.providerPackage, record.providerClass)
+    }
+
+  BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+    val widthDp = maxWidth.value.toInt().coerceAtLeast(160)
+    val heightDp = record.sizePreset.heightDp
+
+    LaunchedEffect(record.appWidgetId, widthDp, heightDp) {
+      widgetHost.updateWidgetOptions(record.appWidgetId, widthDp, heightDp)
+    }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+      if (providerInfo == null) {
+        FluentGlassSurface(
+          shape = RoundedCornerShape(20.dp),
+          alphaOverride = 0.70f,
+          modifier =
+            Modifier.fillMaxWidth()
+              .height(88.dp)
+              .testTag("home_widget_unavailable_${record.appWidgetId}"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Widget unavailable",
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = acrylic.primaryText,
+              )
+              Text(
+                text = record.providerPackage,
+                style = MaterialTheme.typography.labelSmall,
+                color = acrylic.secondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            TextButton(onClick = onRemove) {
+              Text("Remove", color = Color(0xFFFF6B6B))
+            }
+          }
+        }
+      } else {
+        FluentGlassSurface(
+          shape = RoundedCornerShape(22.dp),
+          alphaOverride = 0.16f,
+          modifier =
+            Modifier.fillMaxWidth()
+              .height(heightDp.dp)
+              .testTag("home_widget_${record.appWidgetId}"),
+        ) {
+          AndroidView(
+            modifier = Modifier.fillMaxSize().padding(2.dp),
+            factory = { ctx ->
+              FrameLayout(ctx).apply {
+                val hostView =
+                  widgetHost.createHostView(
+                    context = ctx,
+                    appWidgetId = record.appWidgetId,
+                    providerInfo = providerInfo,
+                    onLongPress = onLongPress,
+                  )
+                if (hostView != null) {
+                  addView(
+                    hostView,
+                    FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                    ),
+                  )
+                }
+              }
+            },
+            update = { frame ->
+              val child = frame.getChildAt(0)
+              if (child is com.example.util.LauncherAppWidgetHostView) {
+                child.onWidgetLongPress = onLongPress
+              }
+            },
+          )
+        }
+      }
+
+      // Floating Fluent Resize & Remove Toolbar on Widget Long-Press
+      androidx.compose.animation.AnimatedVisibility(
+        visible = isToolbarVisible,
+        enter = fadeIn() + slideInVertically { -it / 2 },
+        exit = fadeOut() + slideOutVertically { -it / 2 },
+        modifier =
+          Modifier.align(Alignment.TopCenter)
+            .padding(top = 6.dp, start = 8.dp, end = 8.dp)
+            .zIndex(20f),
+      ) {
+        FluentGlassSurface(
+          shape = FluentPillShape,
+          elevated = true,
+          alphaOverride = 0.94f,
+          modifier = Modifier.testTag("home_widget_toolbar_${record.appWidgetId}"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            WidgetSizePreset.entries.forEach { preset ->
+              val selected = record.sizePreset == preset
+              Box(
+                modifier =
+                  Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(FluentPillShape)
+                    .background(
+                      if (selected) acrylic.accentColor.copy(alpha = 0.22f) else Color.Transparent
+                    )
+                    .clickable {
+                      onResize(preset)
+                      onDismissToolbar()
+                    }
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .testTag("widget_resize_${preset.name.lowercase()}"),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = preset.displayName,
+                  style =
+                    MaterialTheme.typography.labelSmall.copy(
+                      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                  color = if (selected) acrylic.accentColor else acrylic.primaryText,
+                  maxLines = 1,
+                )
+              }
+            }
+
+            IconButton(
+              onClick = onRemove,
+              modifier = Modifier.testTag("widget_remove_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = "Remove widget",
+                tint = Color(0xFFFF6B6B),
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
 private fun CustomizationAction(
   icon: ImageVector,
   label: String,
   testTag: String,
+  modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
   val acrylic = FluentTheme.acrylic
   Column(
     modifier =
-      Modifier.sizeIn(minWidth = 64.dp, minHeight = 48.dp)
-        .clip(RoundedCornerShape(16.dp))
+      modifier
+        .sizeIn(minWidth = 52.dp, minHeight = 48.dp)
+        .clip(RoundedCornerShape(14.dp))
         .clickable(onClick = onClick)
-        .padding(horizontal = 8.dp, vertical = 6.dp)
+        .padding(horizontal = 2.dp, vertical = 6.dp)
         .testTag(testTag),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Box(
       modifier =
-        Modifier.size(44.dp)
+        Modifier.size(40.dp)
           .clip(CircleShape)
           .background(acrylic.accentColor.copy(alpha = 0.16f)),
       contentAlignment = Alignment.Center,
@@ -980,15 +1227,16 @@ private fun CustomizationAction(
         imageVector = icon,
         contentDescription = label,
         tint = acrylic.accentColor,
-        modifier = Modifier.size(22.dp),
+        modifier = Modifier.size(20.dp),
       )
     }
-    Spacer(modifier = Modifier.height(6.dp))
+    Spacer(modifier = Modifier.height(5.dp))
     Text(
       text = label,
-      style = MaterialTheme.typography.labelSmall,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
       color = acrylic.primaryText,
       maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }

@@ -16,10 +16,12 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppUsageStat
 import com.example.data.model.HomeClockStyle
 import com.example.data.model.HomeFolder
+import com.example.data.model.HomeWidgetRecord
 import com.example.data.model.LauncherPreferences
 import com.example.data.model.PinnedApp
 import com.example.data.model.PinnedShortcut
 import com.example.data.model.StickyNote
+import com.example.data.model.WidgetSizePreset
 import com.example.ui.components.IconShapeOption
 import com.example.ui.theme.FluentAccentColor
 import com.example.ui.theme.LauncherThemeMode
@@ -62,6 +64,7 @@ class LauncherPreferencesRepository(
     val PINNED_HOME_APPS_JSON = stringPreferencesKey("pinned_home_apps_json")
     val PINNED_SHORTCUTS_JSON = stringPreferencesKey("pinned_shortcuts_json")
     val HOME_FOLDERS_JSON = stringPreferencesKey("home_folders_json")
+    val HOME_WIDGETS_JSON = stringPreferencesKey("home_widgets_json")
     val SWIPE_UP_SHORTCUTS_JSON = stringPreferencesKey("swipe_up_shortcuts_json")
     val HIDDEN_APPS = stringSetPreferencesKey("hidden_apps")
     val HIDDEN_VAULT_PIN = stringPreferencesKey("hidden_vault_pin")
@@ -124,6 +127,7 @@ class LauncherPreferencesRepository(
       pinnedHomeApps = decodePinnedApps(this[Keys.PINNED_HOME_APPS_JSON]),
       pinnedShortcuts = decodePinnedShortcuts(this[Keys.PINNED_SHORTCUTS_JSON]),
       homeFolders = decodeHomeFolders(this[Keys.HOME_FOLDERS_JSON]),
+      homeWidgets = decodeHomeWidgets(this[Keys.HOME_WIDGETS_JSON]),
       swipeUpShortcuts = decodeStringMap(this[Keys.SWIPE_UP_SHORTCUTS_JSON]),
       hiddenApps = this[Keys.HIDDEN_APPS] ?: emptySet(),
       hasVaultPin = !this[Keys.HIDDEN_VAULT_PIN].isNullOrBlank(),
@@ -241,6 +245,35 @@ class LauncherPreferencesRepository(
     dataStore.edit { prefs ->
       val updated = decodePinnedShortcuts(prefs[Keys.PINNED_SHORTCUTS_JSON]).filterNot { it.id == id }
       prefs[Keys.PINNED_SHORTCUTS_JSON] = encodePinnedShortcuts(updated)
+    }
+  }
+
+  suspend fun addHomeWidget(widget: HomeWidgetRecord) {
+    dataStore.edit { prefs ->
+      val current = decodeHomeWidgets(prefs[Keys.HOME_WIDGETS_JSON]).toMutableList()
+      current.removeAll { it.appWidgetId == widget.appWidgetId }
+      current.add(widget)
+      prefs[Keys.HOME_WIDGETS_JSON] = encodeHomeWidgets(current)
+    }
+  }
+
+  suspend fun updateHomeWidgetSize(appWidgetId: Int, sizePreset: WidgetSizePreset) {
+    dataStore.edit { prefs ->
+      val updated =
+        decodeHomeWidgets(prefs[Keys.HOME_WIDGETS_JSON]).map { record ->
+          if (record.appWidgetId == appWidgetId) record.copy(sizePreset = sizePreset) else record
+        }
+      prefs[Keys.HOME_WIDGETS_JSON] = encodeHomeWidgets(updated)
+    }
+  }
+
+  suspend fun removeHomeWidget(appWidgetId: Int) {
+    dataStore.edit { prefs ->
+      val updated =
+        decodeHomeWidgets(prefs[Keys.HOME_WIDGETS_JSON]).filterNot {
+          it.appWidgetId == appWidgetId
+        }
+      prefs[Keys.HOME_WIDGETS_JSON] = encodeHomeWidgets(updated)
     }
   }
 
@@ -729,6 +762,49 @@ class LauncherPreferencesRepository(
               page = obj.optInt("page", 0),
               row = obj.optInt("row", 0),
               column = obj.optInt("column", 0),
+            )
+          )
+        }
+      }
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  private fun encodeHomeWidgets(widgets: List<HomeWidgetRecord>): String {
+    val array = JSONArray()
+    widgets.forEach { w ->
+      array.put(
+        JSONObject()
+          .put("appWidgetId", w.appWidgetId)
+          .put("providerPackage", w.providerPackage)
+          .put("providerClass", w.providerClass)
+          .put("sizePreset", w.sizePreset.name)
+      )
+    }
+    return array.toString()
+  }
+
+  private fun decodeHomeWidgets(raw: String?): List<HomeWidgetRecord> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return try {
+      val array = JSONArray(raw)
+      buildList(array.length()) {
+        for (i in 0 until array.length()) {
+          val obj = array.optJSONObject(i) ?: continue
+          val widgetId = obj.optInt("appWidgetId", -1)
+          val pkg = obj.optString("providerPackage")
+          val cls = obj.optString("providerClass")
+          if (widgetId < 0 || pkg.isBlank() || cls.isBlank()) continue
+          val sizeRaw = obj.optString("sizePreset")
+          val size =
+            WidgetSizePreset.entries.firstOrNull { it.name == sizeRaw } ?: WidgetSizePreset.MEDIUM
+          add(
+            HomeWidgetRecord(
+              appWidgetId = widgetId,
+              providerPackage = pkg,
+              providerClass = cls,
+              sizePreset = size,
             )
           )
         }
