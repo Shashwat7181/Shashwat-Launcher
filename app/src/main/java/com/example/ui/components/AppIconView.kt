@@ -189,13 +189,7 @@ fun AppIconView(
   val isPressed = isInteractionPressed || isExternallyPressed
   val iconBoundsHolder = remember { arrayOfNulls<Rect>(1) }
 
-  LaunchedEffect(isPressed) {
-    if (isPressed && enableBuiltInClick) {
-      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-    }
-  }
-
-  val pressScale by
+  val pressScale =
     animateFloatAsState(
       targetValue = if (isPressed) 0.88f else 1f,
       animationSpec =
@@ -219,6 +213,7 @@ fun AppIconView(
         interactionSource = interactionSource,
         indication = ripple(bounded = false, radius = clampedSize * 0.72f),
         onClick = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           AppLaunchAnimator.captureSourceBounds(iconBoundsHolder[0])
           onClick()
         },
@@ -239,8 +234,9 @@ fun AppIconView(
         .clip(RoundedCornerShape(16.dp))
         .then(clickModifier)
         .graphicsLayer {
-          scaleX = pressScale
-          scaleY = pressScale
+          val s = pressScale.value
+          scaleX = s
+          scaleY = s
         }
         .padding(horizontal = 4.dp, vertical = 4.dp)
         .semantics { contentDescription = label },

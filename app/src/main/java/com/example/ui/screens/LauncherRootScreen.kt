@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -27,8 +28,10 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.Image
@@ -37,6 +40,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -304,19 +309,19 @@ fun LauncherRootScreen(
         stiffness = Spring.StiffnessLow,
       )
     }
-  val blurOverlayAlpha by
+  val blurOverlayAlpha =
     animateFloatAsState(
       targetValue = targetBlurAlpha,
       animationSpec = drawerDepthSpring,
       label = "cached_mica_blur_alpha",
     )
-  val drawerDepthZoom by
+  val drawerDepthZoom =
     animateFloatAsState(
       targetValue = if (state.isDrawerOpen) 1.04f else 1.0f,
       animationSpec = drawerDepthSpring,
       label = "drawer_wallpaper_zoom",
     )
-  val drawerDimAlpha by
+  val drawerDimAlpha =
     animateFloatAsState(
       targetValue = if (state.isDrawerOpen) 0.42f else 0f,
       animationSpec = drawerDepthSpring,
@@ -332,7 +337,7 @@ fun LauncherRootScreen(
             (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
           val parallaxSpan = size.width * 0.045f
           val baseParallaxScale = 1.09f
-          val finalScale = baseParallaxScale * drawerDepthZoom
+          val finalScale = baseParallaxScale * drawerDepthZoom.value
           scaleX = finalScale
           scaleY = finalScale
           translationX = (0.5f - pageProgress) * parallaxSpan
@@ -368,7 +373,7 @@ fun LauncherRootScreen(
             contentScale = ContentScale.Crop,
             modifier =
               Modifier.fillMaxSize().graphicsLayer {
-                alpha = blurOverlayAlpha
+                alpha = blurOverlayAlpha.value
               },
           )
         }
@@ -385,7 +390,7 @@ fun LauncherRootScreen(
     Box(
       modifier =
         Modifier.fillMaxSize()
-          .graphicsLayer { alpha = drawerDimAlpha }
+          .graphicsLayer { alpha = drawerDimAlpha.value }
           .background(Color.Black),
     )
 
@@ -468,30 +473,67 @@ fun LauncherRootScreen(
       }
     }
 
-    // 3. Fluent App Drawer Overlay (Damped Low-Stiffness Spring Slide-In)
-    AnimatedVisibility(
-      visible = state.isDrawerOpen,
-      enter =
-        slideInVertically(
-          initialOffsetY = { it },
+    // 3. Persistent Fluent App Drawer Layer (stays mounted in memory, GPU-slid for zero GC hang)
+    val drawerOpenProgress = remember { Animatable(0f) }
+    val drawerContainerHeightHolder = remember { floatArrayOf(2400f) }
+    val skipNextCloseAnimHolder = remember { booleanArrayOf(false) }
+    val currentDrawerOpen by rememberUpdatedState(state.isDrawerOpen)
+
+    LaunchedEffect(state.isDrawerOpen) {
+      if (state.isDrawerOpen) {
+        skipNextCloseAnimHolder[0] = false
+        drawerOpenProgress.animateTo(
+          targetValue = 1f,
           animationSpec =
             spring(
               dampingRatio = 0.82f,
               stiffness = Spring.StiffnessLow,
             ),
-        ) + fadeIn(animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow)),
-      exit =
-        slideOutVertically(
-          targetOffsetY = { it },
+        )
+      } else if (skipNextCloseAnimHolder[0]) {
+        skipNextCloseAnimHolder[0] = false
+        drawerOpenProgress.snapTo(0f)
+      } else {
+        drawerOpenProgress.animateTo(
+          targetValue = 0f,
           animationSpec =
             spring(
-              dampingRatio = 0.82f,
-              stiffness = Spring.StiffnessLow,
+              dampingRatio = 0.85f,
+              stiffness = Spring.StiffnessMedium,
             ),
-        ) + fadeOut(animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)),
+        )
+      }
+    }
+
+    val isDrawerInteractive by remember {
+      derivedStateOf { currentDrawerOpen || drawerOpenProgress.value > 0.002f }
+    }
+    Box(
+      modifier =
+        Modifier.fillMaxSize()
+          .onSizeChanged { sz ->
+            if (sz.height > 0) drawerContainerHeightHolder[0] = sz.height.toFloat()
+          }
+          .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) {
+              // Keep subtree warm in memory; park off-screen when closed so zero touches are blocked
+              if (isDrawerInteractive) {
+                placeable.placeRelative(0, 0)
+              } else {
+                placeable.placeRelative(0, constraints.maxHeight + 500)
+              }
+            }
+          }
+          .graphicsLayer {
+            val progress = drawerOpenProgress.value.coerceIn(0f, 1f)
+            translationY = (1f - progress) * drawerContainerHeightHolder[0]
+            alpha = progress
+          },
     ) {
       AppDrawerSheet(
         state = state,
+        isOpen = state.isDrawerOpen,
         onQueryChange = viewModel::updateSearchQuery,
         onCategorySelect = viewModel::selectCategory,
         onSortModeChange = viewModel::setSortMode,
@@ -507,6 +549,11 @@ fun LauncherRootScreen(
         onOpenHiddenVault = viewModel::openVaultDialog,
         onOpenSettings = { viewModel.openSettings(SettingsSection.OVERVIEW) },
         onDismiss = viewModel::closeAppDrawer,
+        onDismissImmediate = {
+          skipNextCloseAnimHolder[0] = true
+          scope.launch { drawerOpenProgress.snapTo(0f) }
+          viewModel.closeAppDrawer()
+        },
       )
     }
 

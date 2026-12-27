@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -127,10 +128,12 @@ import com.example.ui.components.PopupExtraAction
 import com.example.ui.theme.FluentTheme
 import com.example.ui.viewmodel.DrawerSortMode
 import com.example.ui.viewmodel.LauncherUiState
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import com.example.util.ContactSearchHelper
 import com.example.util.MathEvaluator
 import com.example.util.SystemControls
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private val ALPHABET = ('A'..'Z').map { it.toString() } + "#"
@@ -164,6 +167,8 @@ fun AppDrawerSheet(
   onOpenSettings: () -> Unit,
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
+  isOpen: Boolean = true,
+  onDismissImmediate: () -> Unit = onDismiss,
 ) {
   val context = LocalContext.current
   val clipboard = LocalClipboardManager.current
@@ -268,15 +273,23 @@ fun AppDrawerSheet(
       }
     }
 
-  BackHandler(enabled = isSearchFocused || state.searchQuery.isNotEmpty()) {
+  BackHandler(enabled = isOpen && (isSearchFocused || state.searchQuery.isNotEmpty())) {
     exitSearchMode()
   }
 
-  LaunchedEffect(state.focusSearchOnOpen) {
-    if (state.focusSearchOnOpen) {
+  LaunchedEffect(isOpen, state.focusSearchOnOpen) {
+    if (isOpen && state.focusSearchOnOpen) {
       isSearchFocused = true
       focusRequester.requestFocus()
       keyboardController?.show()
+    } else if (!isOpen) {
+      showOverflowMenu = false
+      activeContextApp = null
+      activeContextAnchor = null
+      activeScrubLetter = null
+      isSearchFocused = false
+      focusManager.clearFocus(force = true)
+      keyboardController?.hide()
     }
   }
 
@@ -300,38 +313,93 @@ fun AppDrawerSheet(
 
   var isDismissing by remember { mutableStateOf(false) }
   var drawerHeightPx by remember { mutableFloatStateOf(1f) }
-  val pullOffset = remember { Animatable(0f) }
-  val dismissThresholdPx = remember(density) { with(density) { 104.dp.toPx() } }
+  val pullOffsetPx = remember { mutableFloatStateOf(0f) }
+  var activePullAnimJob by remember { mutableStateOf<Job?>(null) }
+  val flingCloseVelocityPx = remember(density) { with(density) { 600.dp.toPx() } }
+
+  LaunchedEffect(isOpen) {
+    if (isOpen) {
+      activePullAnimJob?.cancel()
+      activePullAnimJob = null
+      pullOffsetPx.floatValue = 0f
+      isDismissing = false
+    }
+  }
+
+  val cancelPullAnim: () -> Unit = {
+    activePullAnimJob?.cancel()
+    activePullAnimJob = null
+  }
 
   val settleOrDismiss: (Float) -> Unit = { velocityY ->
-    if (isDismissing) {
-      // Already dismissing
-    } else if (pullOffset.value > dismissThresholdPx || (pullOffset.value > 18f && velocityY > 900f)) {
-      isDismissing = true
-      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-      onDismiss()
-    } else if (pullOffset.value > 0f) {
-      scope.launch {
-        pullOffset.animateTo(
-          targetValue = 0f,
-          animationSpec =
-            spring(
-              dampingRatio = 0.82f,
-              stiffness = Spring.StiffnessMediumLow,
-            ),
-        )
+    if (!isDismissing) {
+      val currentOffset = pullOffsetPx.floatValue
+      val distanceThreshold = drawerHeightPx * 0.20f
+      val shouldClose = velocityY > flingCloseVelocityPx || currentOffset > distanceThreshold
+      if (shouldClose) {
+        isDismissing = true
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        cancelPullAnim()
+        activePullAnimJob =
+          scope.launch {
+            animate(
+              initialValue = currentOffset,
+              targetValue = drawerHeightPx.coerceAtLeast(currentOffset + 1f),
+              initialVelocity = velocityY.coerceAtLeast(0f),
+              animationSpec =
+                spring(
+                  dampingRatio = 0.85f,
+                  stiffness = Spring.StiffnessMedium,
+                ),
+            ) { value, _ ->
+              pullOffsetPx.floatValue = value
+            }
+            onDismissImmediate()
+          }
+      } else if (currentOffset > 0f) {
+        cancelPullAnim()
+        activePullAnimJob =
+          scope.launch {
+            animate(
+              initialValue = currentOffset,
+              targetValue = 0f,
+              initialVelocity = velocityY,
+              animationSpec =
+                spring(
+                  dampingRatio = 0.85f,
+                  stiffness = Spring.StiffnessMedium,
+                ),
+            ) { value, _ ->
+              pullOffsetPx.floatValue = value
+            }
+          }
       }
     }
   }
 
+  val isContentAtTop: () -> Boolean = {
+    contentMode != DrawerContentMode.FULL_DRAWER ||
+      (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0)
+  }
+
   val drawerNestedScrollConnection =
-    remember(dismissThresholdPx) {
+    remember(flingCloseVelocityPx, contentMode) {
       object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-          if (source == NestedScrollSource.UserInput && pullOffset.value > 0f && available.y < 0f) {
-            val consumedY = maxOf(available.y, -pullOffset.value)
-            scope.launch { pullOffset.snapTo((pullOffset.value + consumedY).coerceAtLeast(0f)) }
+          if (isDismissing) return Offset.Zero
+          val current = pullOffsetPx.floatValue
+          // Push drawer back toward top before scrolling inner grid
+          if (current > 0f && available.y < 0f) {
+            cancelPullAnim()
+            val consumedY = maxOf(available.y, -current)
+            pullOffsetPx.floatValue = (current + consumedY).coerceAtLeast(0f)
             return Offset(0f, consumedY)
+          }
+          // When grid is at the very top and user drags downward, consume 100% into drawer offset
+          if (source == NestedScrollSource.UserInput && available.y > 0f && (isContentAtTop() || current > 0f)) {
+            cancelPullAnim()
+            pullOffsetPx.floatValue = (current + available.y).coerceAtLeast(0f)
+            return Offset(0f, available.y)
           }
           return Offset.Zero
         }
@@ -341,15 +409,12 @@ fun AppDrawerSheet(
           available: Offset,
           source: NestedScrollSource,
         ): Offset {
-          // Only pull the sheet down from user drag (never from fling momentum hitting row A)
+          if (isDismissing) return Offset.Zero
           if (source == NestedScrollSource.UserInput && available.y > 0f) {
-            val atTop =
-              gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
-            if (atTop || pullOffset.value > 0f) {
-              val damped = available.y * 0.82f
-              scope.launch {
-                pullOffset.snapTo((pullOffset.value + damped).coerceAtLeast(0f))
-              }
+            val current = pullOffsetPx.floatValue
+            if (isContentAtTop() || current > 0f) {
+              cancelPullAnim()
+              pullOffsetPx.floatValue = (current + available.y).coerceAtLeast(0f)
               return Offset(0f, available.y)
             }
           }
@@ -357,13 +422,44 @@ fun AppDrawerSheet(
         }
 
         override suspend fun onPreFling(available: Velocity): Velocity {
-          if (pullOffset.value > 0f) {
+          val current = pullOffsetPx.floatValue
+          if (current > 0f) {
             settleOrDismiss(available.y)
             return available
           }
           return Velocity.Zero
         }
       }
+    }
+
+  // Dedicated header drag modifier covering handle, search bar, and category pills
+  val headerDragModifier =
+    Modifier.pointerInput(isOpen) {
+      val velocityTracker = VelocityTracker()
+      detectVerticalDragGestures(
+        onDragStart = {
+          cancelPullAnim()
+          velocityTracker.resetTracking()
+        },
+        onDragCancel = {
+          settleOrDismiss(0f)
+          velocityTracker.resetTracking()
+        },
+        onDragEnd = {
+          val vy = velocityTracker.calculateVelocity().y
+          velocityTracker.resetTracking()
+          settleOrDismiss(vy)
+        },
+        onVerticalDrag = { change, dragAmount ->
+          if (isDismissing) return@detectVerticalDragGestures
+          velocityTracker.addPosition(change.uptimeMillis, change.position)
+          val next = (pullOffsetPx.floatValue + dragAmount).coerceAtLeast(0f)
+          if (next > 0f || pullOffsetPx.floatValue > 0f) {
+            change.consume()
+            pullOffsetPx.floatValue = next
+          }
+        },
+      )
     }
 
   Box(
@@ -377,23 +473,11 @@ fun AppDrawerSheet(
       modifier =
         Modifier.fillMaxSize()
           .graphicsLayer {
-            val offset = pullOffset.value.coerceAtLeast(0f)
+            val offset = pullOffsetPx.floatValue.coerceAtLeast(0f)
             translationY = offset
             alpha = (1f - (offset / drawerHeightPx) * 0.28f).coerceIn(0.72f, 1f)
           }
           .nestedScroll(drawerNestedScrollConnection)
-          .pointerInput(Unit) {
-            detectVerticalDragGestures(
-              onDragEnd = { settleOrDismiss(0f) },
-              onDragCancel = { settleOrDismiss(0f) },
-              onVerticalDrag = { _, dragAmount ->
-                val next = (pullOffset.value + dragAmount * 0.88f).coerceAtLeast(0f)
-                if (next > 0f || pullOffset.value > 0f) {
-                  scope.launch { pullOffset.snapTo(next) }
-                }
-              },
-            )
-          }
           .testTag("app_drawer_sheet"),
       shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
       elevated = true,
@@ -402,6 +486,8 @@ fun AppDrawerSheet(
       Column(
         modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
       ) {
+        // Dedicated draggable top header (handle + search bar) always pulls sheet down
+        Column(modifier = Modifier.fillMaxWidth().then(headerDragModifier)) {
         // Drag handle to dismiss
         Box(
           modifier =
@@ -549,6 +635,7 @@ fun AppDrawerSheet(
               )
             }
           }
+        }
         }
 
         // Universal Instant Search: Live Quick Math Answer
@@ -838,11 +925,14 @@ fun AppDrawerSheet(
 
             DrawerContentMode.FULL_DRAWER -> {
               Column(modifier = Modifier.fillMaxSize()) {
-                // Category Filter Pill Bar
+                // Category Filter Pill Bar (also always drags drawer down)
                 LazyRow(
                   contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  modifier = Modifier.fillMaxWidth().testTag("drawer_category_pills"),
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .then(headerDragModifier)
+                      .testTag("drawer_category_pills"),
                 ) {
                   items(AppCategory.entries, key = { it.name }) { category ->
                     val selected = state.selectedCategory == category
@@ -989,7 +1079,11 @@ fun AppDrawerSheet(
                       horizontalArrangement = Arrangement.spacedBy(4.dp),
                       modifier = Modifier.fillMaxSize().testTag("drawer_app_grid"),
                     ) {
-                      items(state.visibleApps, key = { it.uniqueKey }) { app ->
+                      items(
+                        items = state.visibleApps,
+                        key = { it.uniqueKey },
+                        contentType = { "app_icon" },
+                      ) { app ->
                         Box(
                           modifier =
                             Modifier.animateItem(
