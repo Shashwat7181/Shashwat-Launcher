@@ -30,8 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Mic
@@ -240,6 +238,11 @@ fun HomeWorkspacePage(
   // Unified long-press / drag-to-folder GPU-only state (zero parent recomposition per move pixel)
   val gestureScope = rememberCoroutineScope()
   val slotBounds = remember { mutableMapOf<String, Rect>() }
+  var homeBoxTopLeftInRoot by remember { mutableStateOf(Offset.Zero) }
+  var dockBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+  var searchPillBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+  var widgetsColumnBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+  var activeIconPointerDown by remember { mutableStateOf(false) }
   var heldPkg by remember { mutableStateOf<String?>(null) }
   var draggingPkg by remember { mutableStateOf<String?>(null) }
   var snappingBackPkg by remember { mutableStateOf<String?>(null) }
@@ -264,13 +267,25 @@ fun HomeWorkspacePage(
   val currentDockExpanded by rememberUpdatedState(isDockExpanded)
   val currentCustomizationBarVisible by rememberUpdatedState(state.isCustomizationBarVisible)
   val currentSelectedWidgetId by rememberUpdatedState(selectedWidgetId)
+  val currentIconPointerDown by rememberUpdatedState(activeIconPointerDown)
+  val currentHeldPkg by rememberUpdatedState(heldPkg)
+  val currentDraggingPkg by rememberUpdatedState(draggingPkg)
+  val currentSelectedHomeAppPkg by rememberUpdatedState(selectedHomeAppPkg)
+  val currentSelectedShortcutId by rememberUpdatedState(selectedShortcutId)
+  val currentActiveFolder by rememberUpdatedState(activeFolder)
+  val currentHomeTopLeft by rememberUpdatedState(homeBoxTopLeftInRoot)
+  val currentDockBounds by rememberUpdatedState(dockBoundsInRoot)
+  val currentSearchPillBounds by rememberUpdatedState(searchPillBoundsInRoot)
+  val currentWidgetsBounds by rememberUpdatedState(widgetsColumnBoundsInRoot)
 
   Box(
     modifier =
       modifier
         .fillMaxSize()
         .onGloballyPositioned { coords ->
-          rootCenterInRoot = coords.boundsInRoot().center
+          val rootRect = coords.boundsInRoot()
+          homeBoxTopLeftInRoot = rootRect.topLeft
+          rootCenterInRoot = rootRect.center
         }
         .pointerInput(Unit) {
           detectTapGestures(
@@ -280,9 +295,25 @@ fun HomeWorkspacePage(
               if (currentSelectedWidgetId != null) selectedWidgetId = null
             },
             onDoubleTap = { onDoubleTapEmptySpace() },
-            onLongPress = {
-              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-              onSetCustomizationBarVisible(true)
+            onLongPress = { localOffset ->
+              val rootTap = currentHomeTopLeft + localOffset
+              val overInteractiveItem =
+                slotBounds.values.any { it.contains(rootTap) } ||
+                  (currentDockBounds?.contains(rootTap) == true) ||
+                  (currentSearchPillBounds?.contains(rootTap) == true) ||
+                  (currentWidgetsBounds?.contains(rootTap) == true)
+              val busyWithItem =
+                currentIconPointerDown ||
+                  currentHeldPkg != null ||
+                  currentDraggingPkg != null ||
+                  currentSelectedHomeAppPkg != null ||
+                  currentSelectedShortcutId != null ||
+                  currentActiveFolder != null ||
+                  currentSelectedWidgetId != null
+              if (!overInteractiveItem && !busyWithItem) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onSetCustomizationBarVisible(true)
+              }
             },
           )
         }
@@ -321,34 +352,6 @@ fun HomeWorkspacePage(
             dateText = dateText,
             onClick = { SystemControls.openClockApp(context) },
           )
-
-          // Battery percentage pill
-          FluentGlassSurface(
-            shape = FluentPillShape,
-            alphaOverride = 0.42f,
-            modifier = Modifier.padding(top = 10.dp).testTag("home_battery_pill"),
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(
-                imageVector =
-                  if (state.isCharging) Icons.Rounded.BatteryChargingFull
-                  else Icons.Rounded.BatteryStd,
-                contentDescription = "Battery",
-                tint = if (state.isCharging) Color(0xFF69F0AE) else Color.White,
-                modifier = Modifier.size(15.dp),
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              Text(
-                text = "${state.batteryPercent}%",
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-              )
-            }
-          }
         }
 
         Spacer(modifier = Modifier.height(2.dp))
@@ -420,6 +423,7 @@ fun HomeWorkspacePage(
           Column(
             modifier =
               Modifier.fillMaxWidth()
+                .onGloballyPositioned { widgetsColumnBoundsInRoot = it.boundsInRoot() }
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
@@ -580,165 +584,172 @@ fun HomeWorkspacePage(
                                 val downPos = down.position
                                 val downTime = System.currentTimeMillis()
                                 val pointerId = down.id
+                                activeIconPointerDown = true
                                 isPressedThis = true
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
-                                var releasedEarly = false
-                                var movedEarly = false
-                                var latestPos = downPos
+                                try {
+                                  var releasedEarly = false
+                                  var movedEarly = false
+                                  var latestPos = downPos
 
-                                // Phase 1: wait up to ~400ms for hold without crossing touch slop
-                                while (true) {
-                                  val elapsed = System.currentTimeMillis() - downTime
-                                  val remaining = longPressTimeoutMs - elapsed
-                                  if (remaining <= 0L) break
+                                  // Phase 1: wait up to ~400ms for hold without crossing touch slop
+                                  while (true) {
+                                    val elapsed = System.currentTimeMillis() - downTime
+                                    val remaining = longPressTimeoutMs - elapsed
+                                    if (remaining <= 0L) break
 
-                                  val event =
-                                    withTimeoutOrNull(remaining) {
-                                      awaitPointerEvent()
-                                    } ?: break
+                                    val event =
+                                      withTimeoutOrNull(remaining) {
+                                        awaitPointerEvent()
+                                      } ?: break
 
-                                  val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                  latestPos = change.position
-                                  if (!change.pressed) {
-                                    releasedEarly = true
-                                    break
-                                  }
-                                  if (change.isConsumed) {
-                                    movedEarly = true
-                                    break
-                                  }
-                                  val dx = latestPos.x - downPos.x
-                                  val dy = latestPos.y - downPos.y
-                                  if (hypot(dx, dy) > touchSlop) {
-                                    movedEarly = true
-                                    break
-                                  }
-                                }
-
-                                if (releasedEarly) {
-                                  isPressedThis = false
-                                  // Crisp tap -> launch app with shared-element zoom from icon bounds
-                                  AppLaunchAnimator.captureSourceBounds(slotBounds[app.packageName])
-                                  onLaunchApp(app)
-                                  return@awaitEachGesture
-                                }
-
-                                if (movedEarly) {
-                                  isPressedThis = false
-                                  // Check quick swipe-up shortcut; otherwise let pager/drawer win
-                                  if (hasShortcut) {
-                                    var endY = latestPos.y
-                                    while (true) {
-                                      val event = awaitPointerEvent()
-                                      val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                      endY = change.position.y
-                                      if (!change.pressed) break
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    latestPos = change.position
+                                    if (!change.pressed) {
+                                      change.consume()
+                                      releasedEarly = true
+                                      break
                                     }
-                                    if (endY - downPos.y < -36f) {
-                                      onTriggerSwipeUpShortcut(app.packageName)
+                                    if (change.isConsumed) {
+                                      movedEarly = true
+                                      break
+                                    }
+                                    val dx = latestPos.x - downPos.x
+                                    val dy = latestPos.y - downPos.y
+                                    if (hypot(dx, dy) > touchSlop) {
+                                      movedEarly = true
+                                      break
                                     }
                                   }
-                                  return@awaitEachGesture
-                                }
 
-                                // Phase 2: ~0.4s hold achieved! Gently lift icon with haptic tick.
-                                isPressedThis = false
-                                heldPkg = app.packageName
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-
-                                var startedDragging = false
-                                val holdAnchorPos = latestPos
-                                var dragTotal = Offset.Zero
-
-                                while (true) {
-                                  val event = awaitPointerEvent()
-                                  val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                  val curPos = change.position
-
-                                  if (!change.pressed) {
-                                    change.consume()
-                                    break
+                                  if (releasedEarly) {
+                                    isPressedThis = false
+                                    // Crisp tap -> launch app with shared-element zoom from icon bounds
+                                    AppLaunchAnimator.captureSourceBounds(slotBounds[app.packageName])
+                                    onLaunchApp(app)
+                                    return@awaitEachGesture
                                   }
 
-                                  if (!startedDragging) {
-                                    val delta = curPos - holdAnchorPos
-                                    if (hypot(delta.x, delta.y) > touchSlop) {
-                                      startedDragging = true
-                                      draggingPkg = app.packageName
-                                      snappingBackPkg = null
-                                      hoverTargetKey = null
-                                      dragTotal = delta
+                                  if (movedEarly) {
+                                    isPressedThis = false
+                                    // Check quick swipe-up shortcut; otherwise let pager/drawer win
+                                    if (hasShortcut) {
+                                      var endY = latestPos.y
+                                      while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                        endY = change.position.y
+                                        if (!change.pressed) break
+                                      }
+                                      if (endY - downPos.y < -36f) {
+                                        onTriggerSwipeUpShortcut(app.packageName)
+                                      }
+                                    }
+                                    return@awaitEachGesture
+                                  }
+
+                                  // Phase 2: ~0.4s hold achieved! Gently lift icon with haptic tick.
+                                  isPressedThis = false
+                                  heldPkg = app.packageName
+                                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+
+                                  var startedDragging = false
+                                  val holdAnchorPos = latestPos
+                                  var dragTotal = Offset.Zero
+
+                                  while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    val curPos = change.position
+
+                                    if (!change.pressed) {
+                                      change.consume()
+                                      break
+                                    }
+
+                                    if (!startedDragging) {
+                                      val delta = curPos - holdAnchorPos
+                                      if (hypot(delta.x, delta.y) > touchSlop) {
+                                        startedDragging = true
+                                        draggingPkg = app.packageName
+                                        snappingBackPkg = null
+                                        hoverTargetKey = null
+                                        dragTotal = delta
+                                        gestureScope.launch {
+                                          dragOffsetX.snapTo(dragTotal.x)
+                                          dragOffsetY.snapTo(dragTotal.y)
+                                        }
+                                        change.consume()
+                                      }
+                                    } else {
+                                      val stepDelta = curPos - change.previousPosition
+                                      dragTotal += stepDelta
+                                      change.consume()
                                       gestureScope.launch {
                                         dragOffsetX.snapTo(dragTotal.x)
                                         dragOffsetY.snapTo(dragTotal.y)
                                       }
-                                      change.consume()
-                                    }
-                                  } else {
-                                    val stepDelta = curPos - change.previousPosition
-                                    dragTotal += stepDelta
-                                    change.consume()
-                                    gestureScope.launch {
-                                      dragOffsetX.snapTo(dragTotal.x)
-                                      dragOffsetY.snapTo(dragTotal.y)
-                                    }
-                                    val origin = slotBounds[app.packageName]?.center ?: Offset.Zero
-                                    val pointerPos = origin + dragTotal
-                                    val newTarget =
-                                      slotBounds.entries
-                                        .firstOrNull { (k, rect) ->
-                                          k != app.packageName && rect.contains(pointerPos)
+                                      val origin = slotBounds[app.packageName]?.center ?: Offset.Zero
+                                      val pointerPos = origin + dragTotal
+                                      val newTarget =
+                                        slotBounds.entries
+                                          .firstOrNull { (k, rect) ->
+                                            k != app.packageName && rect.contains(pointerPos)
+                                          }
+                                          ?.key
+                                      if (newTarget != hoverTargetKey) {
+                                        if (newTarget != null) {
+                                          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
-                                        ?.key
-                                    if (newTarget != hoverTargetKey) {
-                                      if (newTarget != null) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        hoverTargetKey = newTarget
                                       }
-                                      hoverTargetKey = newTarget
                                     }
                                   }
-                                }
 
-                                // Phase 3: Released after hold
-                                heldPkg = null
-                                if (!startedDragging) {
-                                  // Released in place -> open App Shortcuts & Context Popup
-                                  contextPopupAnchor = slotBounds[app.packageName]
-                                  selectedHomeAppPkg = app.packageName
-                                } else {
-                                  val target = hoverTargetKey
-                                  hoverTargetKey = null
-                                  draggingPkg = null
-                                  if (target != null && target != app.packageName) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    if (target.startsWith("folder:")) {
-                                      onAddAppToFolder(target.removePrefix("folder:"), app.packageName)
-                                    } else {
-                                      onCreateFolder(app.packageName, target)
-                                    }
-                                    gestureScope.launch {
-                                      dragOffsetX.snapTo(0f)
-                                      dragOffsetY.snapTo(0f)
-                                    }
+                                  // Phase 3: Released after hold
+                                  heldPkg = null
+                                  if (!startedDragging) {
+                                    // Released in place -> open App Shortcuts & Context Popup
+                                    contextPopupAnchor = slotBounds[app.packageName]
+                                    selectedHomeAppPkg = app.packageName
                                   } else {
-                                    // Smooth spring snap-back on empty space or cancelled drop
-                                    snappingBackPkg = app.packageName
-                                    gestureScope.launch {
-                                      val snapSpec =
-                                        spring<Float>(
-                                          dampingRatio = 0.78f,
-                                          stiffness = Spring.StiffnessMediumLow,
-                                        )
-                                      val jobX = launch { dragOffsetX.animateTo(0f, snapSpec) }
-                                      val jobY = launch { dragOffsetY.animateTo(0f, snapSpec) }
-                                      jobX.join()
-                                      jobY.join()
-                                      if (snappingBackPkg == app.packageName) {
-                                        snappingBackPkg = null
+                                    val target = hoverTargetKey
+                                    hoverTargetKey = null
+                                    draggingPkg = null
+                                    if (target != null && target != app.packageName) {
+                                      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                      if (target.startsWith("folder:")) {
+                                        onAddAppToFolder(target.removePrefix("folder:"), app.packageName)
+                                      } else {
+                                        onCreateFolder(app.packageName, target)
+                                      }
+                                      gestureScope.launch {
+                                        dragOffsetX.snapTo(0f)
+                                        dragOffsetY.snapTo(0f)
+                                      }
+                                    } else {
+                                      // Smooth spring snap-back on empty space or cancelled drop
+                                      snappingBackPkg = app.packageName
+                                      gestureScope.launch {
+                                        val snapSpec =
+                                          spring<Float>(
+                                            dampingRatio = 0.78f,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                          )
+                                        val jobX = launch { dragOffsetX.animateTo(0f, snapSpec) }
+                                        val jobY = launch { dragOffsetY.animateTo(0f, snapSpec) }
+                                        jobX.join()
+                                        jobY.join()
+                                        if (snappingBackPkg == app.packageName) {
+                                          snappingBackPkg = null
+                                        }
                                       }
                                     }
                                   }
+                                } finally {
+                                  isPressedThis = false
+                                  activeIconPointerDown = false
                                 }
                               }
                             },
@@ -776,12 +787,16 @@ fun HomeWorkspacePage(
                       val parentApp = appMap[shortcut.packageName]
                       val resolvedShortcutIcon = state.pinnedShortcutIcons[shortcut.id] ?: parentApp?.icon
                       Box(
-                        modifier = Modifier.weight(1f),
+                        modifier =
+                          Modifier.weight(1f).onGloballyPositioned { coords ->
+                            slotBounds["shortcut:${shortcut.id}"] = coords.boundsInRoot()
+                          },
                         contentAlignment = Alignment.Center,
                       ) {
                         Box {
                           AppIconView(
                             label = shortcut.label,
+                            packageName = shortcut.packageName,
                             iconBitmap = resolvedShortcutIcon,
                             iconShape = prefs.iconShape,
                             iconSize = prefs.iconSizeDp.dp,
@@ -869,6 +884,7 @@ fun HomeWorkspacePage(
       FluentGlassSurface(
         modifier =
           Modifier.fillMaxWidth()
+            .onGloballyPositioned { searchPillBoundsInRoot = it.boundsInRoot() }
             .padding(horizontal = 16.dp)
             .height(48.dp)
             .testTag("home_search_pill"),
@@ -923,7 +939,11 @@ fun HomeWorkspacePage(
       Spacer(modifier = Modifier.height(10.dp))
 
       // Signature Expandable Dock
-      ExpandableDock(
+      Box(
+        modifier =
+          Modifier.fillMaxWidth().onGloballyPositioned { dockBoundsInRoot = it.boundsInRoot() },
+      ) {
+        ExpandableDock(
         primaryApps = state.primaryDockApps,
         secondaryApps = state.secondaryDockApps,
         isExpanded = prefs.enableExpandableDock && isDockExpanded,
@@ -954,7 +974,8 @@ fun HomeWorkspacePage(
         onAutoRotateClick = onToggleAutoRotate,
         onBrightnessChange = onBrightnessChange,
         onRequestWriteSettings = onRequestWriteSettings,
-      )
+        )
+      }
     }
 
     // Transparent full-screen tap catcher so tapping anywhere outside dismisses the bar immediately
