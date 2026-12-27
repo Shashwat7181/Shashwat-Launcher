@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -242,6 +243,10 @@ fun HomeWorkspacePage(
       }
     }
 
+  val currentDockExpanded by rememberUpdatedState(isDockExpanded)
+  val currentCustomizationBarVisible by rememberUpdatedState(state.isCustomizationBarVisible)
+  val currentSelectedWidgetId by rememberUpdatedState(selectedWidgetId)
+
   Box(
     modifier =
       modifier
@@ -249,12 +254,12 @@ fun HomeWorkspacePage(
         .onGloballyPositioned { coords ->
           rootCenterInRoot = coords.boundsInRoot().center
         }
-        .pointerInput(isDockExpanded) {
+        .pointerInput(Unit) {
           detectTapGestures(
             onTap = {
-              if (isDockExpanded) isDockExpanded = false
-              if (state.isCustomizationBarVisible) onSetCustomizationBarVisible(false)
-              if (selectedWidgetId != null) selectedWidgetId = null
+              if (currentDockExpanded) isDockExpanded = false
+              if (currentCustomizationBarVisible) onSetCustomizationBarVisible(false)
+              if (currentSelectedWidgetId != null) selectedWidgetId = null
             },
             onDoubleTap = { onDoubleTapEmptySpace() },
             onLongPress = {
@@ -933,15 +938,35 @@ fun HomeWorkspacePage(
       )
     }
 
+    // Transparent full-screen tap catcher so tapping anywhere outside dismisses the bar immediately
+    if (state.isCustomizationBarVisible) {
+      Box(
+        modifier =
+          Modifier.fillMaxSize()
+            .zIndex(9f)
+            .pointerInput(Unit) {
+              detectTapGestures(
+                onTap = { onSetCustomizationBarVisible(false) },
+              )
+            },
+      )
+    }
+
     // Long-Press Bottom Customization Bar
     AnimatedVisibility(
       visible = state.isCustomizationBarVisible,
       enter = slideInVertically { it } + fadeIn(),
       exit = slideOutVertically { it } + fadeOut(),
-      modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 24.dp),
+      modifier =
+        Modifier.align(Alignment.BottomCenter)
+          .zIndex(10f)
+          .padding(horizontal = 16.dp, vertical = 24.dp),
     ) {
       FluentGlassSurface(
-        modifier = Modifier.fillMaxWidth().testTag("home_customization_bar"),
+        modifier =
+          Modifier.fillMaxWidth()
+            .pointerInput(Unit) { detectTapGestures { } }
+            .testTag("home_customization_bar"),
         shape = RoundedCornerShape(24.dp),
         elevated = true,
         alphaOverride = 0.92f,
