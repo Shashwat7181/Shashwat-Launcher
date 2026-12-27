@@ -79,8 +79,10 @@ import com.example.data.model.AppShortcutItem
 import com.example.data.model.HomeClockStyle
 import com.example.data.model.HomeFolder
 import com.example.data.model.PinnedShortcut
+import com.example.data.model.WeatherCityResult
 import com.example.ui.components.AppContextPopup
 import com.example.ui.components.AppIconView
+import com.example.ui.components.CompactHomeWeatherWidget
 import com.example.ui.components.ExpandableDock
 import com.example.ui.components.FluentGlassSurface
 import com.example.ui.components.FluentPillShape
@@ -88,6 +90,7 @@ import com.example.ui.components.HomeClockWidget
 import com.example.ui.components.HomeFolderDialog
 import com.example.ui.components.HomeFolderIcon
 import com.example.ui.components.PopupExtraAction
+import com.example.ui.components.WeatherCityPickerDialog
 import com.example.ui.theme.FluentTextShadow
 import com.example.ui.theme.FluentTheme
 import com.example.ui.theme.HomeDateTextStyle
@@ -166,6 +169,10 @@ fun HomeWorkspacePage(
   onToggleAutoRotate: () -> Unit,
   onBrightnessChange: (Int) -> Unit,
   onRequestWriteSettings: () -> Unit,
+  onRefreshWeather: () -> Unit,
+  onSearchWeatherCity: (String) -> Unit,
+  onSelectWeatherCity: (WeatherCityResult) -> Unit,
+  onRemoveWeather: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -206,6 +213,7 @@ fun HomeWorkspacePage(
   var shortcutTargetSourcePkg by remember { mutableStateOf<String?>(null) }
   var folderMergeSourcePkg by remember { mutableStateOf<String?>(null) }
   var selectedWidgetId by remember { mutableStateOf<Int?>(null) }
+  var showWeatherCityPicker by remember { mutableStateOf(false) }
   var verticalDragSum by remember { mutableFloatStateOf(0f) }
 
   // Drag-to-folder hit-test state
@@ -365,25 +373,37 @@ fun HomeWorkspacePage(
         }
       val rows = homeItems.chunked(columns)
 
+      val hasWidgets = prefs.showWeatherOnHome || prefs.homeWidgets.isNotEmpty()
+
       Column(
         modifier =
           Modifier.fillMaxWidth()
             .weight(1f)
             .padding(horizontal = 12.dp)
             .then(
-              if (prefs.homeWidgets.isNotEmpty()) Modifier.verticalScroll(rememberScrollState())
+              if (hasWidgets) Modifier.verticalScroll(rememberScrollState())
               else Modifier
             ),
         verticalArrangement =
-          if (prefs.homeWidgets.isNotEmpty()) Arrangement.Top else Arrangement.Bottom,
+          if (hasWidgets) Arrangement.Top else Arrangement.Bottom,
       ) {
-        if (prefs.homeWidgets.isNotEmpty()) {
+        if (hasWidgets) {
           Column(
             modifier =
               Modifier.fillMaxWidth()
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
+            if (prefs.showWeatherOnHome) {
+              CompactHomeWeatherWidget(
+                weatherState = state.weather,
+                configuredCity = prefs.weatherCityName,
+                glassOpacity = prefs.glassOpacity,
+                onRefresh = onRefreshWeather,
+                onOpenCityPicker = { showWeatherCityPicker = true },
+                onRemove = onRemoveWeather,
+              )
+            }
             prefs.homeWidgets.forEach { widgetRecord ->
               HomeAppWidgetCard(
                 record = widgetRecord,
@@ -412,10 +432,10 @@ fun HomeWorkspacePage(
         Box(
           modifier =
             Modifier.fillMaxWidth()
-              .then(if (prefs.homeWidgets.isEmpty()) Modifier.weight(1f) else Modifier),
+              .then(if (!hasWidgets) Modifier.weight(1f) else Modifier),
           contentAlignment = Alignment.BottomCenter,
         ) {
-          if (homeItems.isEmpty() && prefs.homeWidgets.isEmpty()) {
+          if (homeItems.isEmpty() && !hasWidgets) {
           Column(
             modifier = Modifier.align(Alignment.Center).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1024,6 +1044,16 @@ fun HomeWorkspacePage(
         folderMergeSourcePkg = null
       },
       onDismiss = { folderMergeSourcePkg = null },
+    )
+  }
+
+  if (showWeatherCityPicker) {
+    WeatherCityPickerDialog(
+      weatherState = state.weather,
+      currentCity = prefs.weatherCityName,
+      onSearchCity = onSearchWeatherCity,
+      onSelectCity = onSelectWeatherCity,
+      onDismiss = { showWeatherCityPicker = false },
     )
   }
 }

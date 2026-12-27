@@ -62,11 +62,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppInfo
 import com.example.data.model.StickyNote
+import com.example.data.model.WeatherCityResult
 import com.example.ui.components.AppIconView
 import com.example.ui.components.FluentGlassSurface
 import com.example.ui.components.FluentPillShape
 import com.example.ui.components.PomodoroTimerCard
 import com.example.ui.components.QuickCalculatorCard
+import com.example.ui.components.WeatherCityPickerDialog
+import com.example.ui.components.WeatherWidgetCard
 import com.example.ui.theme.FluentTheme
 import com.example.ui.viewmodel.LauncherUiState
 import com.example.util.SystemControls
@@ -98,6 +101,10 @@ fun GlanceFeedPage(
   onRefreshSystemStats: () -> Unit,
   onOpenWallpaperPicker: () -> Unit,
   onOpenSettings: () -> Unit,
+  onRefreshWeather: () -> Unit,
+  onSearchWeatherCity: (String) -> Unit,
+  onSelectWeatherCity: (WeatherCityResult) -> Unit,
+  onToggleWeatherOnHome: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -105,6 +112,7 @@ fun GlanceFeedPage(
   val prefs = state.preferences
 
   var showNoteDialog by remember { mutableStateOf(false) }
+  var showCityPicker by remember { mutableStateOf(false) }
   var editingNote by remember { mutableStateOf<StickyNote?>(null) }
   var noteTextDraft by remember { mutableStateOf("") }
   var noteColorDraft by remember { mutableLongStateOf(STICKY_NOTE_COLORS.first()) }
@@ -201,6 +209,19 @@ fun GlanceFeedPage(
           }
         }
       }
+    }
+
+    // 1b. Live Weather Widget Card
+    item(key = "glance_weather") {
+      WeatherWidgetCard(
+        weatherState = state.weather,
+        configuredCity = prefs.weatherCityName,
+        isPinnedToHome = prefs.showWeatherOnHome,
+        glassOpacity = prefs.glassOpacity,
+        onRefresh = onRefreshWeather,
+        onOpenCityPicker = { showCityPicker = true },
+        onTogglePinToHome = onToggleWeatherOnHome,
+      )
     }
 
     // 2. Sticky Notes Card
@@ -600,6 +621,16 @@ fun GlanceFeedPage(
       dismissButton = {
         TextButton(onClick = { showNoteDialog = false }) { Text("Cancel") }
       },
+    )
+  }
+
+  if (showCityPicker) {
+    WeatherCityPickerDialog(
+      weatherState = state.weather,
+      currentCity = prefs.weatherCityName,
+      onSearchCity = onSearchWeatherCity,
+      onSelectCity = onSelectWeatherCity,
+      onDismiss = { showCityPicker = false },
     )
   }
 }

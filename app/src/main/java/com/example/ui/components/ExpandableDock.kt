@@ -1,8 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,6 +13,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +34,7 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BrightnessLow
 import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.HorizontalDivider
@@ -48,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -141,11 +148,21 @@ fun ExpandableDock(
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         if (expandableEnabled) {
-          // Centered pill drag handle with accessible touch height
+          val chevronRotation by
+            animateFloatAsState(
+              targetValue = if (isExpanded) 180f else 0f,
+              animationSpec =
+                spring(
+                  dampingRatio = 0.72f,
+                  stiffness = Spring.StiffnessMedium,
+                ),
+              label = "dock_chevron_rotation",
+            )
+          // Centered rotating pill-chevron drag handle with accessible touch height
           Box(
             modifier =
               Modifier.fillMaxWidth()
-                .sizeIn(minHeight = 28.dp)
+                .sizeIn(minHeight = 32.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .clickable {
                   haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -157,13 +174,31 @@ fun ExpandableDock(
                 },
             contentAlignment = Alignment.Center,
           ) {
-            Box(
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
               modifier =
-                Modifier.width(36.dp)
-                  .height(4.dp)
-                  .clip(FluentPillShape)
-                  .background(acrylic.primaryText.copy(alpha = 0.42f)),
-            )
+                Modifier.clip(FluentPillShape)
+                  .background(acrylic.primaryText.copy(alpha = 0.10f))
+                  .padding(horizontal = 12.dp, vertical = 2.dp),
+            ) {
+              Box(
+                modifier =
+                  Modifier.width(22.dp)
+                    .height(3.dp)
+                    .clip(FluentPillShape)
+                    .background(acrylic.primaryText.copy(alpha = 0.36f)),
+              )
+              Icon(
+                imageVector = Icons.Rounded.KeyboardArrowUp,
+                contentDescription = null,
+                tint = acrylic.primaryText.copy(alpha = 0.72f),
+                modifier =
+                  Modifier.size(16.dp).graphicsLayer {
+                    rotationZ = chevronRotation
+                  },
+              )
+            }
           }
         } else {
           Spacer(modifier = Modifier.height(6.dp))
@@ -229,11 +264,18 @@ fun ExpandableDock(
             expandVertically(
               animationSpec =
                 spring(
-                  dampingRatio = Spring.DampingRatioLowBouncy,
+                  dampingRatio = Spring.DampingRatioMediumBouncy,
                   stiffness = Spring.StiffnessMediumLow,
                 )
-            ) + fadeIn(),
-          exit = shrinkVertically() + fadeOut(),
+            ) + fadeIn(animationSpec = tween(200)),
+          exit =
+            shrinkVertically(
+              animationSpec =
+                spring(
+                  dampingRatio = Spring.DampingRatioNoBouncy,
+                  stiffness = Spring.StiffnessMedium,
+                )
+            ) + fadeOut(animationSpec = tween(140)),
         ) {
           Column(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
@@ -381,16 +423,45 @@ private fun DockQuickToggle(
   modifier: Modifier = Modifier,
 ) {
   val acrylic = FluentTheme.acrylic
-  val pillColor =
-    if (active) acrylic.accentColor else acrylic.primaryText.copy(alpha = 0.12f)
-  val iconTint = if (active) Color.White else acrylic.primaryText
+  val haptics = LocalHapticFeedback.current
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
+  val pressScale by
+    animateFloatAsState(
+      targetValue = if (isPressed) 0.90f else 1f,
+      animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
+      label = "dock_toggle_scale",
+    )
+  val pillColor by
+    animateColorAsState(
+      targetValue = if (active) acrylic.accentColor else acrylic.primaryText.copy(alpha = 0.12f),
+      animationSpec = tween(180),
+      label = "dock_toggle_bg",
+    )
+  val iconTint by
+    animateColorAsState(
+      targetValue = if (active) Color.White else acrylic.primaryText,
+      animationSpec = tween(180),
+      label = "dock_toggle_tint",
+    )
 
   Column(
     modifier =
       modifier
         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+        .graphicsLayer {
+          scaleX = pressScale
+          scaleY = pressScale
+        }
         .clip(RoundedCornerShape(14.dp))
-        .clickable(onClick = onClick)
+        .clickable(
+          interactionSource = interactionSource,
+          indication = null,
+          onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+          },
+        )
         .padding(vertical = 4.dp)
         .testTag(testTag)
         .semantics { contentDescription = label },

@@ -31,22 +31,30 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.AppIconLabelStyle
 import com.example.ui.theme.FluentTheme
 import com.example.ui.theme.FluentUiFontFamily
+import com.example.util.AppLaunchAnimator
 import com.example.util.WallpaperColorExtractor
 
 /**
@@ -172,15 +181,24 @@ fun AppIconView(
       if (argb != null) Color(argb) else Color(0xFF243447)
     }
 
+  val haptics = LocalHapticFeedback.current
   val interactionSource = remember { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
+  var iconBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+
+  LaunchedEffect(isPressed) {
+    if (isPressed) {
+      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+  }
+
   val pressScale by
     animateFloatAsState(
       targetValue = if (isPressed) 0.88f else 1f,
       animationSpec =
         spring(
-          dampingRatio = 0.48f,
-          stiffness = Spring.StiffnessMediumLow,
+          dampingRatio = 0.7f,
+          stiffness = Spring.StiffnessMedium,
         ),
       label = "app_icon_press_scale",
     )
@@ -197,14 +215,23 @@ fun AppIconView(
       modifier
         .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+        .onGloballyPositioned { coords ->
+          iconBoundsInRoot = coords.boundsInRoot()
+        }
         .clip(RoundedCornerShape(16.dp))
         .combinedClickable(
           interactionSource = interactionSource,
           indication = ripple(bounded = false, radius = clampedSize * 0.72f),
-          onClick = onClick,
+          onClick = {
+            AppLaunchAnimator.captureSourceBounds(iconBoundsInRoot)
+            onClick()
+          },
           onLongClick = onLongClick,
         )
-        .scale(pressScale)
+        .graphicsLayer {
+          scaleX = pressScale
+          scaleY = pressScale
+        }
         .padding(horizontal = 4.dp, vertical = 4.dp)
         .semantics { contentDescription = label },
     horizontalAlignment = Alignment.CenterHorizontally,

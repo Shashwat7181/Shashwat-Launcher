@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import com.example.data.model.AppCategory
 import com.example.data.model.AppInfo
 import com.example.data.model.AppUsageStat
+import com.example.util.AppLaunchAnimator
 import com.example.util.WallpaperColorExtractor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -174,6 +175,7 @@ class AppRepository(
    * asynchronously in DataStore for Recent & Frequent app ranking.
    */
   fun launchApp(appInfo: AppInfo): Boolean {
+    val options = AppLaunchAnimator.consumeLaunchOptions(appContext)
     return try {
       val launchIntent =
         Intent(Intent.ACTION_MAIN).apply {
@@ -181,7 +183,7 @@ class AppRepository(
           component = ComponentName(appInfo.packageName, appInfo.activityName)
           flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
         }
-      appContext.startActivity(launchIntent)
+      appContext.startActivity(launchIntent, options)
       scope.launch { preferencesRepository.recordAppLaunch(appInfo.packageName) }
       true
     } catch (_: Exception) {
@@ -189,7 +191,7 @@ class AppRepository(
         val fallback = packageManager.getLaunchIntentForPackage(appInfo.packageName)
         if (fallback != null) {
           fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-          appContext.startActivity(fallback)
+          appContext.startActivity(fallback, options)
           scope.launch { preferencesRepository.recordAppLaunch(appInfo.packageName) }
           true
         } else {
@@ -205,10 +207,11 @@ class AppRepository(
     val target = _apps.value.firstOrNull { it.packageName == packageName }
     if (target != null) return launchApp(target)
 
+    val options = AppLaunchAnimator.consumeLaunchOptions(appContext)
     return try {
       val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return false
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      appContext.startActivity(intent)
+      appContext.startActivity(intent, options)
       scope.launch { preferencesRepository.recordAppLaunch(packageName) }
       true
     } catch (_: Exception) {

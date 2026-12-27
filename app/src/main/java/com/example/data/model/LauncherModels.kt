@@ -119,6 +119,43 @@ data class HomeWidgetRecord(
 )
 
 @Immutable
+data class WeatherData(
+  val cityName: String,
+  val region: String = "",
+  val temperatureC: Double,
+  val apparentTempC: Double,
+  val humidityPercent: Int,
+  val windSpeedKmh: Double,
+  val weatherCode: Int,
+  val conditionLabel: String,
+  val isDay: Boolean,
+  val highC: Double,
+  val lowC: Double,
+  val updatedAtMillis: Long,
+)
+
+@Immutable
+data class WeatherCityResult(
+  val name: String,
+  val region: String,
+  val country: String,
+  val latitude: Double,
+  val longitude: Double,
+) {
+  val displaySubtitle: String
+    get() = listOf(region, country).filter { it.isNotBlank() }.joinToString(", ")
+}
+
+@Immutable
+data class WeatherState(
+  val data: WeatherData? = null,
+  val isLoading: Boolean = false,
+  val errorMessage: String? = null,
+  val cityResults: List<WeatherCityResult> = emptyList(),
+  val isSearchingCities: Boolean = false,
+)
+
+@Immutable
 data class LauncherPreferences(
   val themeMode: LauncherThemeMode = LauncherThemeMode.TRANSPARENT,
   val accentColorIndex: Int = 0,
@@ -136,6 +173,10 @@ data class LauncherPreferences(
   val pinnedShortcuts: List<PinnedShortcut> = emptyList(),
   val homeFolders: List<HomeFolder> = emptyList(),
   val homeWidgets: List<HomeWidgetRecord> = emptyList(),
+  val showWeatherOnHome: Boolean = false,
+  val weatherCityName: String = "New Delhi",
+  val weatherLatitude: Double = 28.6139,
+  val weatherLongitude: Double = 77.2090,
   val swipeUpShortcuts: Map<String, String> = emptyMap(),
   val hiddenApps: Set<String> = emptySet(),
   val hasVaultPin: Boolean = false,

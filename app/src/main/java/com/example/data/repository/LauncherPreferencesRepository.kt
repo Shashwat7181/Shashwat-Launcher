@@ -5,6 +5,7 @@ import android.util.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -65,6 +66,10 @@ class LauncherPreferencesRepository(
     val PINNED_SHORTCUTS_JSON = stringPreferencesKey("pinned_shortcuts_json")
     val HOME_FOLDERS_JSON = stringPreferencesKey("home_folders_json")
     val HOME_WIDGETS_JSON = stringPreferencesKey("home_widgets_json")
+    val SHOW_WEATHER_ON_HOME = booleanPreferencesKey("show_weather_on_home")
+    val WEATHER_CITY_NAME = stringPreferencesKey("weather_city_name")
+    val WEATHER_LATITUDE = doublePreferencesKey("weather_latitude")
+    val WEATHER_LONGITUDE = doublePreferencesKey("weather_longitude")
     val SWIPE_UP_SHORTCUTS_JSON = stringPreferencesKey("swipe_up_shortcuts_json")
     val HIDDEN_APPS = stringSetPreferencesKey("hidden_apps")
     val HIDDEN_VAULT_PIN = stringPreferencesKey("hidden_vault_pin")
@@ -128,6 +133,10 @@ class LauncherPreferencesRepository(
       pinnedShortcuts = decodePinnedShortcuts(this[Keys.PINNED_SHORTCUTS_JSON]),
       homeFolders = decodeHomeFolders(this[Keys.HOME_FOLDERS_JSON]),
       homeWidgets = decodeHomeWidgets(this[Keys.HOME_WIDGETS_JSON]),
+      showWeatherOnHome = this[Keys.SHOW_WEATHER_ON_HOME] ?: false,
+      weatherCityName = this[Keys.WEATHER_CITY_NAME]?.takeIf { it.isNotBlank() } ?: "New Delhi",
+      weatherLatitude = this[Keys.WEATHER_LATITUDE] ?: 28.6139,
+      weatherLongitude = this[Keys.WEATHER_LONGITUDE] ?: 77.2090,
       swipeUpShortcuts = decodeStringMap(this[Keys.SWIPE_UP_SHORTCUTS_JSON]),
       hiddenApps = this[Keys.HIDDEN_APPS] ?: emptySet(),
       hasVaultPin = !this[Keys.HIDDEN_VAULT_PIN].isNullOrBlank(),
@@ -277,6 +286,18 @@ class LauncherPreferencesRepository(
     }
   }
 
+  suspend fun setShowWeatherOnHome(show: Boolean) {
+    dataStore.edit { it[Keys.SHOW_WEATHER_ON_HOME] = show }
+  }
+
+  suspend fun setWeatherLocation(cityName: String, latitude: Double, longitude: Double) {
+    dataStore.edit { prefs ->
+      prefs[Keys.WEATHER_CITY_NAME] = cityName.trim().ifBlank { "New Delhi" }
+      prefs[Keys.WEATHER_LATITUDE] = latitude
+      prefs[Keys.WEATHER_LONGITUDE] = longitude
+    }
+  }
+
   suspend fun setSwipeUpShortcut(sourcePackage: String, targetPackage: String?) {
     dataStore.edit { prefs ->
       val map = decodeStringMap(prefs[Keys.SWIPE_UP_SHORTCUTS_JSON]).toMutableMap()
@@ -310,6 +331,10 @@ class LauncherPreferencesRepository(
         .put("enableExpandableDock", prefs.enableExpandableDock)
         .put("drawerColumns", prefs.drawerColumns)
         .put("showRecentAppsRow", prefs.showRecentAppsRow)
+        .put("showWeatherOnHome", prefs.showWeatherOnHome)
+        .put("weatherCityName", prefs.weatherCityName)
+        .put("weatherLatitude", prefs.weatherLatitude)
+        .put("weatherLongitude", prefs.weatherLongitude)
         .put("doubleTapToLock", prefs.doubleTapToLock)
         .put("swipeDownNotification", prefs.swipeDownNotification)
         .put("wallpaperDimOpacity", prefs.wallpaperDimOpacity.toDouble())
@@ -368,6 +393,16 @@ class LauncherPreferencesRepository(
       }
       if (root.has("showRecentAppsRow")) {
         prefs[Keys.SHOW_RECENT_APPS_ROW] = root.optBoolean("showRecentAppsRow", true)
+      }
+      if (root.has("showWeatherOnHome")) {
+        prefs[Keys.SHOW_WEATHER_ON_HOME] = root.optBoolean("showWeatherOnHome", false)
+      }
+      root.optString("weatherCityName").takeIf { it.isNotBlank() }?.let { city ->
+        prefs[Keys.WEATHER_CITY_NAME] = city
+      }
+      if (root.has("weatherLatitude") && root.has("weatherLongitude")) {
+        prefs[Keys.WEATHER_LATITUDE] = root.optDouble("weatherLatitude", 28.6139)
+        prefs[Keys.WEATHER_LONGITUDE] = root.optDouble("weatherLongitude", 77.2090)
       }
       if (root.has("doubleTapToLock")) {
         prefs[Keys.DOUBLE_TAP_TO_LOCK] = root.optBoolean("doubleTapToLock", true)

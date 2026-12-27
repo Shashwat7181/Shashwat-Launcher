@@ -19,10 +19,13 @@ import com.example.data.model.PinnedApp
 import com.example.data.model.PinnedShortcut
 import com.example.data.model.StickyNote
 import com.example.data.model.WallpaperState
+import com.example.data.model.WeatherCityResult
+import com.example.data.model.WeatherState
 import com.example.data.model.WidgetSizePreset
 import com.example.data.repository.AppRepository
 import com.example.data.repository.LauncherPreferencesRepository
 import com.example.data.repository.WallpaperRepository
+import com.example.data.repository.WeatherRepository
 import com.example.ui.components.IconShapeOption
 import com.example.ui.theme.LauncherThemeMode
 import com.example.util.ContactMatch
@@ -93,6 +96,7 @@ data class LauncherUiState(
   val deviceStats: DeviceResourceStats = DeviceResourceStats(0L, 1L, 0L, 1L),
   val screenTimeSummary: ScreenTimeSummary = ScreenTimeSummary(hasPermission = false),
   val customGreeting: String = "",
+  val weather: WeatherState = WeatherState(),
   val snackbarMessage: String? = null,
 )
 
@@ -112,6 +116,7 @@ class LauncherViewModel(
   val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
 
   private var hasSeededDefaults = false
+  private var hasLoadedInitialWeather = false
 
   init {
     refreshSystemSnapshot()
@@ -136,6 +141,14 @@ class LauncherViewModel(
         if (!hasSeededDefaults && apps.isNotEmpty()) {
           hasSeededDefaults = true
           seedDefaultsIfNeeded(prefs, apps)
+        }
+        if (!hasLoadedInitialWeather) {
+          hasLoadedInitialWeather = true
+          refreshWeather(
+            cityName = prefs.weatherCityName,
+            latitude = prefs.weatherLatitude,
+            longitude = prefs.weatherLongitude,
+          )
         }
 
         val appByPackage = apps.associateBy { it.packageName }
@@ -462,6 +475,89 @@ class LauncherViewModel(
     viewModelScope.launch {
       preferencesRepository.removeHomeWidget(appWidgetId)
       showSnackbar("Widget removed.")
+    }
+  }
+
+  fun toggleWeatherOnHome() {
+    val next = !_uiState.value.preferences.showWeatherOnHome
+    viewModelScope.launch {
+      preferencesRepository.setShowWeatherOnHome(next)
+      if (next && _uiState.value.weather.data == null) {
+        refreshWeather()
+      }
+      _uiState.update { it.copy(isWidgetPickerOpen = false) }
+      showSnackbar(
+        if (next) "Live Weather widget added to Home screen."
+        else "Live Weather widget removed from Home screen."
+      )
+    }
+  }
+
+  fun removeWeatherFromHome() {
+    viewModelScope.launch {
+      preferencesRepository.setShowWeatherOnHome(false)
+      showSnackbar("Live Weather widget removed from Home screen.")
+    }
+  }
+
+  fun refreshWeather(
+    cityName: String = _uiState.value.preferences.weatherCityName,
+    latitude: Double = _uiState.value.preferences.weatherLatitude,
+    longitude: Double = _uiState.value.preferences.weatherLongitude,
+    region: String = "",
+  ) {
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(weather = it.weather.copy(isLoading = true, errorMessage = null))
+      }
+      WeatherRepository.fetchCurrentWeather(cityName, latitude, longitude, region)
+        .onSuccess { data ->
+          _uiState.update {
+            it.copy(
+              weather = it.weather.copy(data = data, isLoading = false, errorMessage = null)
+            )
+          }
+        }
+        .onFailure { err ->
+          _uiState.update {
+            it.copy(
+              weather =
+                it.weather.copy(
+                  isLoading = false,
+                  errorMessage = err.message ?: "Check internet connection to refresh weather.",
+                )
+            )
+          }
+        }
+    }
+  }
+
+  fun searchWeatherCities(query: String) {
+    val trimmed = query.trim()
+    if (trimmed.length < 2) {
+      _uiState.update { it.copy(weather = it.weather.copy(cityResults = emptyList())) }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(weather = it.weather.copy(isSearchingCities = true)) }
+      WeatherRepository.searchCities(trimmed)
+        .onSuccess { results ->
+          _uiState.update {
+            it.copy(weather = it.weather.copy(cityResults = results, isSearchingCities = false))
+          }
+        }
+        .onFailure {
+          _uiState.update { it.copy(weather = it.weather.copy(isSearchingCities = false)) }
+        }
+    }
+  }
+
+  fun selectWeatherCity(city: WeatherCityResult) {
+    viewModelScope.launch {
+      preferencesRepository.setWeatherLocation(city.name, city.latitude, city.longitude)
+      _uiState.update { it.copy(weather = it.weather.copy(cityResults = emptyList())) }
+      refreshWeather(city.name, city.latitude, city.longitude, city.region)
+      showSnackbar("Weather updated for ${city.name}.")
     }
   }
 

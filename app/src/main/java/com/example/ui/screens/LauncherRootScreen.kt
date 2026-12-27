@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,6 +25,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,10 +33,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -51,6 +55,7 @@ import com.example.ui.components.WidgetPickerSheet
 import com.example.ui.viewmodel.LauncherUiState
 import com.example.ui.viewmodel.LauncherViewModel
 import com.example.ui.viewmodel.SettingsSection
+import com.example.util.AppLaunchAnimator
 import com.example.util.LauncherWidgetHost
 import com.example.util.SystemControls
 import com.example.util.WidgetPickerItem
@@ -74,10 +79,16 @@ fun LauncherRootScreen(
   widgetHost: LauncherWidgetHost,
 ) {
   val context = LocalContext.current
+  val hostView = LocalView.current
   val haptics = LocalHapticFeedback.current
   val scope = rememberCoroutineScope()
   val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
   val snackbarHostState = remember { SnackbarHostState() }
+
+  DisposableEffect(hostView) {
+    AppLaunchAnimator.registerHostView(hostView)
+    onDispose { AppLaunchAnimator.clearHostView(hostView) }
+  }
 
   // Zero-permission Android Photo Picker (never calls WallpaperManager or requests storage perms)
   val photoPickerLauncher =
@@ -274,36 +285,78 @@ fun LauncherRootScreen(
       Modifier
     }
 
-  Box(modifier = Modifier.fillMaxSize()) {
-    // 1. Root Wallpaper Layer (Fallback Canvas + Zero-Permission Custom Image)
-    DefaultWallpaperCanvas(
-      scrimAlpha = wallpaper.dimOpacity,
-      modifier = Modifier.fillMaxSize(),
-    )
-
-    if (customFile != null) {
-      val imageRequest =
-        remember(customFile, wallpaper.versionTimestamp) {
-          ImageRequest.Builder(context)
-            .data(customFile)
-            .memoryCacheKey("shashwat_wp_${wallpaper.versionTimestamp}")
-            .diskCacheKey("shashwat_wp_${wallpaper.versionTimestamp}")
-            .crossfade(true)
-            .build()
-        }
-      AsyncImage(
-        model = imageRequest,
-        contentDescription = "Launcher wallpaper",
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize().then(blurModifier),
-      )
-
-      Box(
-        modifier =
-          Modifier.fillMaxSize()
-            .background(Color.Black.copy(alpha = wallpaper.dimOpacity.coerceIn(0f, 0.80f))),
+  val drawerDepthSpring =
+    remember {
+      spring<Float>(
+        dampingRatio = 0.82f,
+        stiffness = Spring.StiffnessLow,
       )
     }
+  val drawerDepthZoom by
+    animateFloatAsState(
+      targetValue = if (state.isDrawerOpen) 1.04f else 1.0f,
+      animationSpec = drawerDepthSpring,
+      label = "drawer_wallpaper_zoom",
+    )
+  val drawerDimAlpha by
+    animateFloatAsState(
+      targetValue = if (state.isDrawerOpen) 0.42f else 0f,
+      animationSpec = drawerDepthSpring,
+      label = "drawer_wallpaper_dim",
+    )
+
+  Box(modifier = Modifier.fillMaxSize()) {
+    // 1. Root Wallpaper Layer with GPU Pager Parallax + Drawer Depth Zoom
+    Box(
+      modifier =
+        Modifier.fillMaxSize().graphicsLayer {
+          val pageProgress =
+            (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+          val parallaxSpan = size.width * 0.045f
+          val baseParallaxScale = 1.09f
+          val finalScale = baseParallaxScale * drawerDepthZoom
+          scaleX = finalScale
+          scaleY = finalScale
+          translationX = (0.5f - pageProgress) * parallaxSpan
+        },
+    ) {
+      DefaultWallpaperCanvas(
+        scrimAlpha = wallpaper.dimOpacity,
+        modifier = Modifier.fillMaxSize(),
+      )
+
+      if (customFile != null) {
+        val imageRequest =
+          remember(customFile, wallpaper.versionTimestamp) {
+            ImageRequest.Builder(context)
+              .data(customFile)
+              .memoryCacheKey("shashwat_wp_${wallpaper.versionTimestamp}")
+              .diskCacheKey("shashwat_wp_${wallpaper.versionTimestamp}")
+              .crossfade(true)
+              .build()
+          }
+        AsyncImage(
+          model = imageRequest,
+          contentDescription = "Launcher wallpaper",
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize().then(blurModifier),
+        )
+
+        Box(
+          modifier =
+            Modifier.fillMaxSize()
+              .background(Color.Black.copy(alpha = wallpaper.dimOpacity.coerceIn(0f, 0.80f))),
+        )
+      }
+    }
+
+    // Subtle GPU-composited scrim dimming the wallpaper when the App Drawer opens
+    Box(
+      modifier =
+        Modifier.fillMaxSize()
+          .graphicsLayer { alpha = drawerDimAlpha }
+          .background(Color.Black),
+    )
 
     // 2. Foreground Pager: Page 0 = Glance Feed, Page 1 = Home Screen
     HorizontalPager(
@@ -321,6 +374,10 @@ fun LauncherRootScreen(
             onRefreshSystemStats = viewModel::refreshSystemSnapshot,
             onOpenWallpaperPicker = { viewModel.openSettings(SettingsSection.WALLPAPER) },
             onOpenSettings = { viewModel.openSettings(SettingsSection.OVERVIEW) },
+            onRefreshWeather = { viewModel.refreshWeather() },
+            onSearchWeatherCity = viewModel::searchWeatherCities,
+            onSelectWeatherCity = viewModel::selectWeatherCity,
+            onToggleWeatherOnHome = viewModel::toggleWeatherOnHome,
           )
 
         1 ->
@@ -372,11 +429,15 @@ fun LauncherRootScreen(
             onToggleAutoRotate = viewModel::toggleAutoRotate,
             onBrightnessChange = viewModel::setBrightness,
             onRequestWriteSettings = viewModel::requestWriteSettings,
+            onRefreshWeather = { viewModel.refreshWeather() },
+            onSearchWeatherCity = viewModel::searchWeatherCities,
+            onSelectWeatherCity = viewModel::selectWeatherCity,
+            onRemoveWeather = viewModel::removeWeatherFromHome,
           )
       }
     }
 
-    // 3. Fluent App Drawer Overlay (Spring Slide-In)
+    // 3. Fluent App Drawer Overlay (Damped Low-Stiffness Spring Slide-In)
     AnimatedVisibility(
       visible = state.isDrawerOpen,
       enter =
@@ -385,18 +446,18 @@ fun LauncherRootScreen(
           animationSpec =
             spring(
               dampingRatio = 0.82f,
-              stiffness = Spring.StiffnessMediumLow,
+              stiffness = Spring.StiffnessLow,
             ),
-        ) + fadeIn(animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)),
+        ) + fadeIn(animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow)),
       exit =
         slideOutVertically(
           targetOffsetY = { it },
           animationSpec =
             spring(
               dampingRatio = 0.82f,
-              stiffness = Spring.StiffnessMediumLow,
+              stiffness = Spring.StiffnessLow,
             ),
-        ) + fadeOut(),
+        ) + fadeOut(animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)),
     ) {
       AppDrawerSheet(
         state = state,
@@ -472,6 +533,10 @@ fun LauncherRootScreen(
     if (state.isWidgetPickerOpen) {
       WidgetPickerSheet(
         widgetHost = widgetHost,
+        weatherState = state.weather,
+        configuredWeatherCity = state.preferences.weatherCityName,
+        isWeatherOnHome = state.preferences.showWeatherOnHome,
+        onToggleWeatherOnHome = viewModel::toggleWeatherOnHome,
         onSelectWidget = onSelectWidgetFromPicker,
         onDismiss = viewModel::closeWidgetPicker,
       )

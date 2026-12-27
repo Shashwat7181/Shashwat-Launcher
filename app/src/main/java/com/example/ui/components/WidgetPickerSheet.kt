@@ -59,18 +59,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.example.data.model.WeatherState
 import com.example.ui.theme.FluentTheme
 import com.example.util.LauncherWidgetHost
 import com.example.util.WidgetPickerItem
 import com.example.util.WidgetProviderGroup
 
 /**
- * Fluent Acrylic bottom sheet listing all installed Android AppWidgets grouped by app name.
- * Displays each widget's title, preview image (or icon fallback), and computed grid span.
+ * Fluent Acrylic bottom sheet listing the built-in Live Weather widget and all installed
+ * Android AppWidgets grouped by app name.
  */
 @Composable
 fun WidgetPickerSheet(
   widgetHost: LauncherWidgetHost,
+  weatherState: WeatherState,
+  configuredWeatherCity: String,
+  isWeatherOnHome: Boolean,
+  onToggleWeatherOnHome: () -> Unit,
   onSelectWidget: (WidgetPickerItem) -> Unit,
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
@@ -116,6 +121,16 @@ fun WidgetPickerSheet(
       }
     }
   }
+
+  val showWeatherOption =
+    remember(searchQuery) {
+      val q = searchQuery.trim()
+      q.isEmpty() ||
+        "weather".contains(q, ignoreCase = true) ||
+        "live weather".contains(q, ignoreCase = true) ||
+        "shashwat".contains(q, ignoreCase = true) ||
+        "forecast".contains(q, ignoreCase = true)
+    }
 
   BackHandler(enabled = true) { onDismiss() }
 
@@ -264,7 +279,7 @@ fun WidgetPickerSheet(
             }
           }
 
-          filteredGroups.isEmpty() -> {
+          filteredGroups.isEmpty() && !showWeatherOption -> {
             Box(
               modifier = Modifier.fillMaxWidth().weight(1f).padding(32.dp),
               contentAlignment = Alignment.Center,
@@ -300,6 +315,64 @@ fun WidgetPickerSheet(
               contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp, top = 4.dp),
               verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+              if (showWeatherOption) {
+                item(key = "builtin_shashwat_weather") {
+                  Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Box(
+                        modifier =
+                          Modifier.size(26.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(acrylic.accentColor.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        Text(
+                          text = "SM",
+                          style = MaterialTheme.typography.labelSmall,
+                          color = acrylic.accentColor,
+                          fontWeight = FontWeight.Bold,
+                          fontSize = 10.sp,
+                        )
+                      }
+                      Spacer(modifier = Modifier.width(10.dp))
+                      Text(
+                        text = "Shashwat Launcher",
+                        style =
+                          MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = acrylic.primaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                      )
+                      Text(
+                        text = "Built-in",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = acrylic.accentColor,
+                        modifier =
+                          Modifier.clip(FluentPillShape)
+                            .background(acrylic.accentColor.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                      )
+                    }
+                    WeatherWidgetPickerOptionCard(
+                      weatherState = weatherState,
+                      configuredCity = configuredWeatherCity,
+                      isAddedOnHome = isWeatherOnHome,
+                      onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleWeatherOnHome()
+                      },
+                    )
+                  }
+                }
+              }
+
               items(items = filteredGroups, key = { it.packageName }) { group ->
                 Column(
                   modifier = Modifier.fillMaxWidth(),

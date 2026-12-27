@@ -3,13 +3,17 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -193,6 +197,49 @@ fun AppDrawerSheet(
   var railHeightPx by remember { mutableFloatStateOf(1f) }
   var activeScrubLetter by remember { mutableStateOf<String?>(null) }
   var activeScrubY by remember { mutableFloatStateOf(0f) }
+  val bubbleScale = remember { Animatable(0f) }
+  val bubbleOffsetX = remember { Animatable(24f) }
+
+  LaunchedEffect(activeScrubLetter) {
+    if (activeScrubLetter != null) {
+      val wasHidden = bubbleScale.value < 0.1f
+      if (wasHidden) {
+        bubbleScale.snapTo(0f)
+        bubbleOffsetX.snapTo(20f)
+        launch {
+          bubbleOffsetX.animateTo(
+            targetValue = -10f,
+            animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+          )
+        }
+        bubbleScale.animateTo(
+          targetValue = 1.15f,
+          animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        )
+        bubbleScale.animateTo(
+          targetValue = 1.0f,
+          animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+        )
+      } else {
+        bubbleScale.snapTo(1.15f)
+        bubbleScale.animateTo(
+          targetValue = 1.0f,
+          animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        )
+      }
+    } else {
+      launch {
+        bubbleOffsetX.animateTo(
+          targetValue = 18f,
+          animationSpec = tween(durationMillis = 120),
+        )
+      }
+      bubbleScale.animateTo(
+        targetValue = 0f,
+        animationSpec = tween(durationMillis = 130),
+      )
+    }
+  }
 
   val contentMode =
     when {
@@ -799,32 +846,63 @@ fun AppDrawerSheet(
                 ) {
                   items(AppCategory.entries, key = { it.name }) { category ->
                     val selected = state.selectedCategory == category
+                    val pillBg by
+                      animateColorAsState(
+                        targetValue =
+                          if (selected) acrylic.accentColor
+                          else acrylic.primaryText.copy(alpha = 0.09f),
+                        animationSpec = tween(180),
+                        label = "cat_pill_bg",
+                      )
+                    val pillTextColor by
+                      animateColorAsState(
+                        targetValue = if (selected) Color.White else acrylic.primaryText,
+                        animationSpec = tween(180),
+                        label = "cat_pill_fg",
+                      )
+                    val pillScale by
+                      animateFloatAsState(
+                        targetValue = if (selected) 1.04f else 1f,
+                        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                        label = "cat_pill_scale",
+                      )
                     Box(
                       modifier =
-                        Modifier.clip(FluentPillShape)
-                          .background(
-                            if (selected) acrylic.accentColor
-                            else acrylic.primaryText.copy(alpha = 0.09f)
-                          )
-                          .clickable { onCategorySelect(category) }
+                        Modifier.graphicsLayer {
+                          scaleX = pillScale
+                          scaleY = pillScale
+                        }
+                          .clip(FluentPillShape)
+                          .background(pillBg)
+                          .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onCategorySelect(category)
+                          }
                           .padding(horizontal = 14.dp, vertical = 8.dp)
                           .testTag("drawer_cat_${category.name}"),
                     ) {
                       Text(
                         text = category.displayName,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) Color.White else acrylic.primaryText,
+                        color = pillTextColor,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                       )
                     }
                   }
                 }
 
-                // Recent Apps Strip (when enabled in settings)
-                if (
-                  prefs.showRecentAppsRow &&
-                    state.selectedCategory == AppCategory.ALL &&
-                    state.recentApps.isNotEmpty()
+                // Recent Apps Strip (smoothly expands/collapses on category switch)
+                AnimatedVisibility(
+                  visible =
+                    prefs.showRecentAppsRow &&
+                      state.selectedCategory == AppCategory.ALL &&
+                      state.recentApps.isNotEmpty(),
+                  enter =
+                    expandVertically(
+                      animationSpec =
+                        spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+                    ) + fadeIn(tween(180)),
+                  exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
                 ) {
                   Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
@@ -842,9 +920,15 @@ fun AppDrawerSheet(
                         val recentKey = "recent_${app.uniqueKey}"
                         Box(
                           modifier =
-                            Modifier.onGloballyPositioned { coords ->
-                              itemBoundsMap[recentKey] = coords.boundsInRoot()
-                            },
+                            Modifier.animateItem(
+                              fadeInSpec = tween(180),
+                              fadeOutSpec = tween(120),
+                              placementSpec =
+                                spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                            )
+                              .onGloballyPositioned { coords ->
+                                itemBoundsMap[recentKey] = coords.boundsInRoot()
+                              },
                           contentAlignment = Alignment.Center,
                         ) {
                           AppIconView(
@@ -909,10 +993,11 @@ fun AppDrawerSheet(
                         Box(
                           modifier =
                             Modifier.animateItem(
-                              fadeInSpec = tween(180),
+                              fadeInSpec = tween(220),
+                              fadeOutSpec = tween(140),
                               placementSpec =
                                 spring(
-                                  dampingRatio = 0.8f,
+                                  dampingRatio = 0.78f,
                                   stiffness = Spring.StiffnessMediumLow,
                                 ),
                             )
@@ -1006,35 +1091,41 @@ fun AppDrawerSheet(
                       }
                     }
 
-                    // Floating 48.dp Circular Letter Preview Bubble while dragging A–Z rail
-                    androidx.compose.animation.AnimatedVisibility(
-                      visible = activeScrubLetter != null,
-                      enter = fadeIn(),
-                      exit = fadeOut(),
-                      modifier =
-                        Modifier.align(Alignment.TopEnd)
-                          .padding(end = 44.dp)
-                          .offset {
-                            val bubblePx = with(density) { 48.dp.roundToPx() }
-                            IntOffset(
-                              x = 0,
-                              y = (activeScrubY.roundToInt() - bubblePx / 2).coerceAtLeast(0),
-                            )
-                          },
-                    ) {
+                    // Floating 48.dp Circular Letter Preview Bubble with spring pop (0f -> 1.15f -> 1.0f)
+                    if (bubbleScale.value > 0.01f || activeScrubLetter != null) {
                       Box(
                         modifier =
-                          Modifier.size(48.dp)
-                            .clip(CircleShape)
-                            .background(acrylic.accentColor),
-                        contentAlignment = Alignment.Center,
+                          Modifier.align(Alignment.TopEnd)
+                            .padding(end = 48.dp)
+                            .offset {
+                              val bubblePx = with(density) { 48.dp.roundToPx() }
+                              IntOffset(
+                                x = 0,
+                                y = (activeScrubY.roundToInt() - bubblePx / 2).coerceAtLeast(0),
+                              )
+                            }
+                            .graphicsLayer {
+                              val s = bubbleScale.value.coerceAtLeast(0f)
+                              scaleX = s
+                              scaleY = s
+                              alpha = s.coerceIn(0f, 1f)
+                              translationX = bubbleOffsetX.value * density.density
+                            },
                       ) {
-                        Text(
-                          text = activeScrubLetter ?: "",
-                          color = Color.White,
-                          fontSize = 22.sp,
-                          fontWeight = FontWeight.SemiBold,
-                        )
+                        Box(
+                          modifier =
+                            Modifier.size(48.dp)
+                              .clip(CircleShape)
+                              .background(acrylic.accentColor),
+                          contentAlignment = Alignment.Center,
+                        ) {
+                          Text(
+                            text = activeScrubLetter ?: "",
+                            color = Color.White,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.SemiBold,
+                          )
+                        }
                       }
                     }
                   }
