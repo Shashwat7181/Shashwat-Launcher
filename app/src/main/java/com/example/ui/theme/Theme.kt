@@ -50,6 +50,8 @@ data class FluentAcrylicColors(
   val specularBorderTop: Color,
   val specularBorderBottom: Color,
   val topSheen: Color,
+  val innerBevelHighlight: Color,
+  val micaLuminosityTint: Color,
   val primaryText: Color,
   val secondaryText: Color,
   val divider: Color,
@@ -65,11 +67,13 @@ private val DefaultLightAcrylicColors =
     mode = LauncherThemeMode.LIGHT,
     accent = FluentAccentColor.AZURE,
     surface = FluentLightAcrylic,
-    elevatedSurface = Color(0xEBFFFFFF),
+    elevatedSurface = Color(0xE6FFFFFF),
     hairlineBorder = FluentLightHairlineBorder,
-    specularBorderTop = Color.White.copy(alpha = 0.72f),
-    specularBorderBottom = Color.Black.copy(alpha = 0.11f),
+    specularBorderTop = Color.White.copy(alpha = 0.90f),
+    specularBorderBottom = Color.Black.copy(alpha = 0.14f),
     topSheen = FluentLightSheen,
+    innerBevelHighlight = Color.White.copy(alpha = 0.85f),
+    micaLuminosityTint = Color(0x18FFFFFF),
     primaryText = FluentLightPrimaryText,
     secondaryText = FluentLightSecondaryText,
     divider = FluentSurfaceDividerLight,
@@ -84,11 +88,13 @@ private val DefaultDarkAcrylicColors =
     mode = LauncherThemeMode.DARK,
     accent = FluentAccentColor.AZURE,
     surface = FluentDarkAcrylic,
-    elevatedSurface = Color(0xEB262626),
+    elevatedSurface = Color(0xE0252930),
     hairlineBorder = FluentDarkHairlineBorder,
-    specularBorderTop = Color.White.copy(alpha = 0.35f),
-    specularBorderBottom = Color.White.copy(alpha = 0.05f),
+    specularBorderTop = Color.White.copy(alpha = 0.50f),
+    specularBorderBottom = Color.White.copy(alpha = 0.09f),
     topSheen = FluentDarkSheen,
+    innerBevelHighlight = Color.White.copy(alpha = 0.42f),
+    micaLuminosityTint = Color(0x1A6FA8DC),
     primaryText = FluentDarkPrimaryText,
     secondaryText = FluentDarkSecondaryText,
     divider = FluentSurfaceDividerDark,
@@ -132,11 +138,13 @@ private fun buildAcrylicColors(
           mode = LauncherThemeMode.TRANSPARENT,
           accent = accentColor,
           surface = FluentTransparentAcrylic,
-          elevatedSurface = Color(0x73000000),
+          elevatedSurface = Color(0x7A090C12),
           hairlineBorder = FluentTransparentHairlineBorder,
-          specularBorderTop = Color.White.copy(alpha = 0.35f),
-          specularBorderBottom = Color.White.copy(alpha = 0.05f),
+          specularBorderTop = Color.White.copy(alpha = 0.52f),
+          specularBorderBottom = Color.White.copy(alpha = 0.09f),
           topSheen = FluentTransparentSheen,
+          innerBevelHighlight = Color.White.copy(alpha = 0.46f),
+          micaLuminosityTint = Color(0x1EFFFFFF),
           primaryText = FluentTransparentPrimaryText,
           secondaryText = FluentTransparentSecondaryText,
           divider = FluentSurfaceDividerDark,
@@ -152,27 +160,27 @@ private fun buildAcrylicColors(
   val harmonizedAccent = harmonizeAccentForMode(wallpaperSeedColor, base.isLight)
   val tintedSurface =
     if (base.isLight) {
-      lerp(base.surface, wallpaperSeedColor.copy(alpha = base.surface.alpha), 0.11f)
+      lerp(base.surface, wallpaperSeedColor.copy(alpha = base.surface.alpha), 0.14f)
     } else {
-      lerp(base.surface, wallpaperSeedColor.copy(alpha = base.surface.alpha), 0.15f)
+      lerp(base.surface, wallpaperSeedColor.copy(alpha = base.surface.alpha), 0.19f)
     }
   val tintedElevated =
     if (base.isLight) {
-      lerp(base.elevatedSurface, wallpaperSeedColor.copy(alpha = base.elevatedSurface.alpha), 0.09f)
+      lerp(base.elevatedSurface, wallpaperSeedColor.copy(alpha = base.elevatedSurface.alpha), 0.12f)
     } else {
-      lerp(base.elevatedSurface, wallpaperSeedColor.copy(alpha = base.elevatedSurface.alpha), 0.14f)
+      lerp(base.elevatedSurface, wallpaperSeedColor.copy(alpha = base.elevatedSurface.alpha), 0.18f)
     }
   val tintedRimTop =
     if (base.isLight) {
-      lerp(Color.White.copy(alpha = 0.72f), harmonizedAccent.copy(alpha = 0.48f), 0.32f)
+      lerp(Color.White.copy(alpha = 0.90f), harmonizedAccent.copy(alpha = 0.62f), 0.36f)
     } else {
-      lerp(Color.White.copy(alpha = 0.35f), harmonizedAccent.copy(alpha = 0.42f), 0.36f)
+      lerp(Color.White.copy(alpha = 0.50f), harmonizedAccent.copy(alpha = 0.58f), 0.40f)
     }
   val tintedRimBottom =
     if (base.isLight) {
-      lerp(Color.Black.copy(alpha = 0.10f), harmonizedAccent.copy(alpha = 0.14f), 0.30f)
+      lerp(Color.Black.copy(alpha = 0.12f), harmonizedAccent.copy(alpha = 0.18f), 0.34f)
     } else {
-      lerp(Color.White.copy(alpha = 0.05f), harmonizedAccent.copy(alpha = 0.10f), 0.30f)
+      lerp(Color.White.copy(alpha = 0.08f), harmonizedAccent.copy(alpha = 0.16f), 0.34f)
     }
 
   return base.copy(
@@ -180,6 +188,7 @@ private fun buildAcrylicColors(
     elevatedSurface = tintedElevated,
     specularBorderTop = tintedRimTop,
     specularBorderBottom = tintedRimBottom,
+    micaLuminosityTint = harmonizedAccent.copy(alpha = if (base.isLight) 0.12f else 0.16f),
     accentColor = harmonizedAccent,
     isWallpaperTinted = true,
   )

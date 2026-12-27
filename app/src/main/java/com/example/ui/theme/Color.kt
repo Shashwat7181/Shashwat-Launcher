@@ -3,23 +3,23 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // Fluent Acrylic Surface Tokens
-val FluentLightAcrylic = Color(0xE0FFFFFF)
+val FluentLightAcrylic = Color(0xD9FFFFFF)
 val FluentLightPrimaryText = Color(0xFF1B1B1B)
-val FluentLightSecondaryText = Color(0xFF5E5E5E)
-val FluentLightHairlineBorder = Color(0x14000000) // Color.Black.copy(alpha = 0.08f)
-val FluentLightSheen = Color(0x38FFFFFF)
+val FluentLightSecondaryText = Color(0xFF565656)
+val FluentLightHairlineBorder = Color(0x1F000000) // Color.Black.copy(alpha = 0.12f)
+val FluentLightSheen = Color(0x52FFFFFF)
 
-val FluentDarkAcrylic = Color(0xE01C1C1C)
+val FluentDarkAcrylic = Color(0xCF1C1F24)
 val FluentDarkPrimaryText = Color(0xFFFFFFFF)
-val FluentDarkSecondaryText = Color(0xFFB3B3B3)
-val FluentDarkHairlineBorder = Color(0x38FFFFFF) // Color.White.copy(alpha = 0.22f)
-val FluentDarkSheen = Color(0x1AFFFFFF)
+val FluentDarkSecondaryText = Color(0xFFC2C6CC)
+val FluentDarkHairlineBorder = Color(0x47FFFFFF) // Color.White.copy(alpha = 0.28f)
+val FluentDarkSheen = Color(0x28FFFFFF)
 
-val FluentTransparentAcrylic = Color(0x59000000)
+val FluentTransparentAcrylic = Color(0x610A0E14)
 val FluentTransparentPrimaryText = Color(0xFFFFFFFF)
-val FluentTransparentSecondaryText = Color(0xE6FFFFFF)
-val FluentTransparentHairlineBorder = Color(0x38FFFFFF) // Color.White.copy(alpha = 0.22f)
-val FluentTransparentSheen = Color(0x1FFFFFFF)
+val FluentTransparentSecondaryText = Color(0xEDFFFFFF)
+val FluentTransparentHairlineBorder = Color(0x4AFFFFFF) // Color.White.copy(alpha = 0.29f)
+val FluentTransparentSheen = Color(0x2EFFFFFF)
 
 // Microsoft Fluent Accent Colors
 val FluentAzure = Color(0xFF0078D4)

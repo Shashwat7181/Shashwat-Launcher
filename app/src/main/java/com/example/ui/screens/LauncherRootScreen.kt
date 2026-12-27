@@ -31,8 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -58,6 +59,7 @@ import com.example.ui.viewmodel.SettingsSection
 import com.example.util.AppLaunchAnimator
 import com.example.util.LauncherWidgetHost
 import com.example.util.SystemControls
+import com.example.util.WallpaperBlurCache
 import com.example.util.WidgetPickerItem
 import java.io.File
 import kotlinx.coroutines.launch
@@ -278,13 +280,23 @@ fun LauncherRootScreen(
     remember(wallpaper.filePath, wallpaper.versionTimestamp) {
       wallpaper.filePath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
     }
-  val blurModifier =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && wallpaper.blurRadius > 0.dp) {
-      Modifier.blur(wallpaper.blurRadius)
-    } else {
-      Modifier
-    }
+  var cachedBlurredWallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
+  LaunchedEffect(customFile, wallpaper.versionTimestamp) {
+    cachedBlurredWallpaper =
+      if (customFile != null) {
+        WallpaperBlurCache.getOrCreateBlurredWallpaper(
+          file = customFile,
+          versionTimestamp = wallpaper.versionTimestamp,
+          radiusPasses = 14,
+        )
+      } else {
+        WallpaperBlurCache.clear()
+        null
+      }
+  }
 
+  val baseBlurFraction = (wallpaper.blurRadius.value / 16f).coerceIn(0f, 1f)
+  val targetBlurAlpha = if (state.isDrawerOpen) 1f else baseBlurFraction
   val drawerDepthSpring =
     remember {
       spring<Float>(
@@ -292,6 +304,12 @@ fun LauncherRootScreen(
         stiffness = Spring.StiffnessLow,
       )
     }
+  val blurOverlayAlpha by
+    animateFloatAsState(
+      targetValue = targetBlurAlpha,
+      animationSpec = drawerDepthSpring,
+      label = "cached_mica_blur_alpha",
+    )
   val drawerDepthZoom by
     animateFloatAsState(
       targetValue = if (state.isDrawerOpen) 1.04f else 1.0f,
@@ -306,7 +324,7 @@ fun LauncherRootScreen(
     )
 
   Box(modifier = Modifier.fillMaxSize()) {
-    // 1. Root Wallpaper Layer with GPU Pager Parallax + Drawer Depth Zoom
+    // 1. Root Wallpaper Layer with GPU Pager Parallax + Cached Pre-Blurred Cross-Fade (Zero Live Blur Cost)
     Box(
       modifier =
         Modifier.fillMaxSize().graphicsLayer {
@@ -339,8 +357,21 @@ fun LauncherRootScreen(
           model = imageRequest,
           contentDescription = "Launcher wallpaper",
           contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize().then(blurModifier),
+          modifier = Modifier.fillMaxSize(),
         )
+
+        val blurredBitmap = cachedBlurredWallpaper
+        if (blurredBitmap != null) {
+          Image(
+            bitmap = blurredBitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier =
+              Modifier.fillMaxSize().graphicsLayer {
+                alpha = blurOverlayAlpha
+              },
+          )
+        }
 
         Box(
           modifier =

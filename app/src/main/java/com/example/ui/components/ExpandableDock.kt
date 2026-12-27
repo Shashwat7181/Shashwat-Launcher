@@ -52,7 +52,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -117,7 +120,26 @@ fun ExpandableDock(
         .fillMaxWidth()
         .padding(horizontal = 12.dp)
         .navigationBarsPadding()
-        .padding(bottom = 8.dp),
+        .padding(bottom = 8.dp)
+        .drawBehind {
+          // Grounded ambient shadow floating beneath the Windows 11 Mica dock
+          val shadowCenter = Offset(size.width * 0.5f, size.height * 0.92f)
+          val shadowRadius = (size.width * 0.54f).coerceAtLeast(100f)
+          drawOval(
+            brush =
+              Brush.radialGradient(
+                colors =
+                  listOf(
+                    Color.Black.copy(alpha = if (acrylic.isLight) 0.24f else 0.44f),
+                    Color.Transparent,
+                  ),
+                center = shadowCenter,
+                radius = shadowRadius,
+              ),
+            topLeft = Offset(size.width * 0.04f, size.height * 0.54f),
+            size = androidx.compose.ui.geometry.Size(size.width * 0.92f, size.height * 0.56f),
+          )
+        },
   ) {
     FluentGlassSurface(
       modifier =
@@ -141,7 +163,10 @@ fun ExpandableDock(
             )
           },
       shape = RoundedCornerShape(26.dp),
-      alphaOverride = glassOpacity.coerceIn(0.30f, 0.95f),
+      borderWidth = 1.25.dp,
+      elevated = true,
+      accentGlow = true,
+      alphaOverride = glassOpacity.coerceIn(0.30f, 0.92f),
     ) {
       Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),

@@ -155,6 +155,8 @@ fun AppIconView(
   badgeColor: Color? = null,
   highlightQuery: String = "",
   testTag: String? = null,
+  enableBuiltInClick: Boolean = true,
+  isExternallyPressed: Boolean = false,
   onClick: () -> Unit = {},
   onLongClick: (() -> Unit)? = null,
 ) {
@@ -183,11 +185,12 @@ fun AppIconView(
 
   val haptics = LocalHapticFeedback.current
   val interactionSource = remember { MutableInteractionSource() }
-  val isPressed by interactionSource.collectIsPressedAsState()
-  var iconBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+  val isInteractionPressed by interactionSource.collectIsPressedAsState()
+  val isPressed = isInteractionPressed || isExternallyPressed
+  val iconBoundsHolder = remember { arrayOfNulls<Rect>(1) }
 
   LaunchedEffect(isPressed) {
-    if (isPressed) {
+    if (isPressed && enableBuiltInClick) {
       haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
   }
@@ -210,24 +213,31 @@ fun AppIconView(
       )
     }
 
+  val clickModifier =
+    if (enableBuiltInClick) {
+      Modifier.combinedClickable(
+        interactionSource = interactionSource,
+        indication = ripple(bounded = false, radius = clampedSize * 0.72f),
+        onClick = {
+          AppLaunchAnimator.captureSourceBounds(iconBoundsHolder[0])
+          onClick()
+        },
+        onLongClick = onLongClick,
+      )
+    } else {
+      Modifier
+    }
+
   Column(
     modifier =
       modifier
         .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
         .onGloballyPositioned { coords ->
-          iconBoundsInRoot = coords.boundsInRoot()
+          iconBoundsHolder[0] = coords.boundsInRoot()
         }
         .clip(RoundedCornerShape(16.dp))
-        .combinedClickable(
-          interactionSource = interactionSource,
-          indication = ripple(bounded = false, radius = clampedSize * 0.72f),
-          onClick = {
-            AppLaunchAnimator.captureSourceBounds(iconBoundsInRoot)
-            onClick()
-          },
-          onLongClick = onLongClick,
-        )
+        .then(clickModifier)
         .graphicsLayer {
           scaleX = pressScale
           scaleY = pressScale
