@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -188,6 +190,8 @@ fun AppIconView(
   val acrylic = FluentTheme.acrylic
   val clampedSize = iconSize.coerceIn(44.dp, 64.dp)
   val isCircularChrome = remember(packageName, label) { isCircularPreferredIcon(packageName, label) }
+  val systemIconType =
+    remember(packageName, label) { resolveOneUiSystemIcon(packageName, label) }
   val maskShape = if (isCircularChrome) CircleShape else iconShape.toComposeShape()
   val density = LocalDensity.current
   val targetPx = remember(clampedSize, density) { with(density) { clampedSize.roundToPx() } }
@@ -284,14 +288,26 @@ fun AppIconView(
               elevation = if (showElevationShadow) 3.dp else 2.dp,
               shape = maskShape,
               clip = false,
-              ambientColor = Color.Black.copy(alpha = 0.28f),
-              spotColor = Color.Black.copy(alpha = 0.34f),
+              ambientColor = Color.Black.copy(alpha = 0.24f),
+              spotColor = Color.Black.copy(alpha = 0.30f),
             )
             .clip(maskShape)
-            .background(if (resolvedBitmap != null) resolvedEdgeColor else Color.Transparent),
+            .background(
+              when {
+                systemIconType != null -> Color.Transparent
+                resolvedBitmap != null -> resolvedEdgeColor
+                else -> Color.Transparent
+              }
+            ),
         contentAlignment = Alignment.Center,
       ) {
-        if (resolvedBitmap != null) {
+        if (systemIconType != null) {
+          OneUiSystemIconTile(
+            type = systemIconType,
+            tilePadding = (clampedSize * 0.22f).coerceAtLeast(10.dp),
+            shape = maskShape,
+          )
+        } else if (resolvedBitmap != null) {
           if (resolvedLegacy) {
             val innerPadding =
               if (isCircularChrome) 2.dp else (clampedSize * 0.11f).coerceAtLeast(5.dp)
@@ -312,6 +328,12 @@ fun AppIconView(
                   scaleY = adaptiveZoom
                 },
               contentScale = ContentScale.Crop,
+            )
+          }
+          if (!isCircularChrome && resolvedEdgeColor.luminance() > 0.92f) {
+            Box(
+              modifier =
+                Modifier.fillMaxSize().border(0.75.dp, Color.Black.copy(alpha = 0.08f), maskShape)
             )
           }
         } else {

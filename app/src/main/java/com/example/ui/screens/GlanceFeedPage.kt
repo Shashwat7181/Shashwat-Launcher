@@ -371,7 +371,10 @@ fun GlanceFeedPage(
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                       AppIconView(
                         label = app.label,
+                        packageName = app.packageName,
                         iconBitmap = app.icon,
+                        edgeColorArgb = app.edgeColorArgb,
+                        isLegacyIcon = app.isLegacyIcon,
                         iconShape = prefs.iconShape,
                         iconSize = 48.dp,
                         showLabel = true,

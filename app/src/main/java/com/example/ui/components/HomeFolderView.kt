@@ -146,10 +146,13 @@ fun HomeFolderIcon(
                 val app = miniApps.getOrNull(r * 2 + c)
                 val isCircularMini =
                   app != null && isCircularPreferredIcon(app.packageName, app.label)
+                val sysMiniType =
+                  app?.let { resolveOneUiSystemIcon(it.packageName, it.label) }
                 val miniShape = if (isCircularMini) CircleShape else SquircleShape
                 val miniBg =
                   when {
                     app == null -> Color.Transparent
+                    sysMiniType != null -> Color.Transparent
                     isCircularMini -> Color.White
                     app.isLegacyIcon -> Color(app.edgeColorArgb ?: 0xFFFFFFFFL)
                     else -> Color.Transparent
@@ -161,7 +164,13 @@ fun HomeFolderIcon(
                       .background(miniBg),
                   contentAlignment = Alignment.Center,
                 ) {
-                  if (app?.icon != null) {
+                  if (sysMiniType != null) {
+                    OneUiSystemIconTile(
+                      type = sysMiniType,
+                      tilePadding = 4.dp,
+                      showLightTileHairline = false,
+                    )
+                  } else if (app?.icon != null) {
                     if (app.isLegacyIcon) {
                       Image(
                         bitmap = app.icon,

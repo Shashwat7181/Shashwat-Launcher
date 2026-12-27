@@ -240,6 +240,7 @@ fun ExpandableDock(
             var iconDragY by remember(app.packageName) { mutableFloatStateOf(0f) }
             AppIconView(
               label = app.label,
+              packageName = app.packageName,
               iconBitmap = app.icon,
               edgeColorArgb = app.edgeColorArgb,
               isLegacyIcon = app.isLegacyIcon,
@@ -319,6 +320,7 @@ fun ExpandableDock(
                   val hasShortcut = swipeUpShortcuts.containsKey(app.packageName)
                   AppIconView(
                     label = app.label,
+                    packageName = app.packageName,
                     iconBitmap = app.icon,
                     edgeColorArgb = app.edgeColorArgb,
                     isLegacyIcon = app.isLegacyIcon,

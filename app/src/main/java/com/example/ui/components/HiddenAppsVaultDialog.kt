@@ -171,7 +171,10 @@ fun HiddenAppsVaultDialog(
                 ) {
                   AppIconView(
                     label = app.label,
+                    packageName = app.packageName,
                     iconBitmap = app.icon,
+                    edgeColorArgb = app.edgeColorArgb,
+                    isLegacyIcon = app.isLegacyIcon,
                     iconShape = iconShape,
                     iconSize = 44.dp,
                     showLabel = false,
