@@ -4,8 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -32,8 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,10 +48,10 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.example.ui.theme.OutfitClockFontFamily
+import com.example.util.rememberSystemMinuteMillis
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.delay
 
 /**
  * Pure-black OLED Always-On Display (AOD) sleep mode overlay used in place of
@@ -76,9 +72,8 @@ fun AodSleepOverlay(
   val haptics = LocalHapticFeedback.current
   val activity = remember(context) { context.findActivity() }
 
-  var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+  val nowMillis = rememberSystemMinuteMillis()
   var shiftStep by remember { mutableIntStateOf(0) }
-  var hintHighlighted by remember { mutableStateOf(true) }
   var dragAccum by remember { mutableFloatStateOf(0f) }
 
   // Dim window brightness & hide system bars while in AOD sleep mode, restoring on exit
@@ -110,32 +105,11 @@ fun AodSleepOverlay(
     }
   }
 
-  LaunchedEffect(Unit) {
-    var tick = 0
-    while (true) {
-      nowMillis = System.currentTimeMillis()
-      tick++
-      if (tick >= 2) {
-        tick = 0
-        shiftStep = (shiftStep + 1) % 6
-      }
-      delay(15_000L)
-    }
+  LaunchedEffect(nowMillis) {
+    shiftStep = (shiftStep + 1) % 6
   }
 
-  LaunchedEffect(hintHighlighted) {
-    if (hintHighlighted) {
-      delay(2_800L)
-      hintHighlighted = false
-    }
-  }
-
-  val hintAlpha by
-    animateFloatAsState(
-      targetValue = if (hintHighlighted) 0.56f else 0.20f,
-      animationSpec = tween(durationMillis = 600),
-      label = "aod_hint_alpha",
-    )
+  val hintAlpha = 0.28f
 
   // Gentle anti-burn-in pixel shift offsets (in px-friendly dp steps)
   val shiftOffset =

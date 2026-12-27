@@ -15,6 +15,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
 import com.example.data.model.AppCategory
@@ -54,7 +55,7 @@ class AppRepository(
   private val iconCache =
     object : LruCache<String, CachedIcon>(ICON_CACHE_MAX_BYTES) {
       override fun sizeOf(key: String, value: CachedIcon): Int {
-        return (value.bitmap.width * value.bitmap.height * 4).coerceAtLeast(1)
+        return value.bitmap.asAndroidBitmap().allocationByteCount.coerceAtLeast(1)
       }
     }
 
@@ -288,13 +289,28 @@ class AppRepository(
   }
 
   private fun buildCachedIcon(drawable: Drawable, sizePx: Int): CachedIcon {
-    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
+    val tempArgb = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(tempArgb)
     val previousBounds = drawable.copyBounds()
     drawable.setBounds(0, 0, sizePx, sizePx)
     drawable.draw(canvas)
     drawable.bounds = previousBounds
-    val (transparentEdge, edgeColor) = WallpaperColorExtractor.analyzeIconEdge(bitmap)
+
+    val (transparentEdge, edgeColor) = WallpaperColorExtractor.analyzeIconEdge(tempArgb)
+    val hasTransparency = hasAnyTransparentPixel(tempArgb)
+    val finalBitmap =
+      if (!hasTransparency) {
+        val rgb565 = tempArgb.copy(Bitmap.Config.RGB_565, false)
+        if (rgb565 != null) {
+          tempArgb.recycle()
+          rgb565
+        } else {
+          tempArgb
+        }
+      } else {
+        tempArgb
+      }
+
     val isLegacy =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         drawable !is AdaptiveIconDrawable || transparentEdge
@@ -302,10 +318,21 @@ class AppRepository(
         transparentEdge
       }
     return CachedIcon(
-      bitmap = bitmap.asImageBitmap(),
+      bitmap = finalBitmap.asImageBitmap(),
       edgeColorArgb = edgeColor,
       isLegacyIcon = isLegacy,
     )
+  }
+
+  private fun hasAnyTransparentPixel(bitmap: Bitmap): Boolean {
+    val width = bitmap.width
+    val height = bitmap.height
+    val pixels = IntArray(width * height)
+    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+    for (pixel in pixels) {
+      if ((pixel ushr 24) < 0xFF) return true
+    }
+    return false
   }
 
   private fun resolveCategory(
@@ -339,7 +366,7 @@ class AppRepository(
   }
 
   companion object {
-    private const val ICON_BITMAP_SIZE_PX = 128
+    private const val ICON_BITMAP_SIZE_PX = 72
     private const val ICON_CACHE_MAX_BYTES = 4 * 1024 * 1024 // 4 MB cap for low-RAM devices
   }
 }

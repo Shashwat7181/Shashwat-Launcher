@@ -52,7 +52,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -123,13 +122,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.IntOffset
 import com.example.util.AppLaunchAnimator
+import com.example.util.rememberSystemMinuteMillis
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -189,13 +188,7 @@ fun HomeWorkspacePage(
   val acrylic = FluentTheme.acrylic
   val prefs = state.preferences
 
-  var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-  LaunchedEffect(Unit) {
-    while (true) {
-      nowMillis = System.currentTimeMillis()
-      delay(15_000L)
-    }
-  }
+  val nowMillis = rememberSystemMinuteMillis()
 
   val dateText = remember(nowMillis) { SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(nowMillis)) }
   val defaultGreeting =

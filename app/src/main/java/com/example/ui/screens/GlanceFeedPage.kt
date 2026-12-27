@@ -73,6 +73,7 @@ import com.example.ui.components.WeatherWidgetCard
 import com.example.ui.theme.FluentTheme
 import com.example.ui.viewmodel.LauncherUiState
 import com.example.util.SystemControls
+import com.example.util.rememberSystemMinuteMillis
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -117,13 +118,14 @@ fun GlanceFeedPage(
   var noteTextDraft by remember { mutableStateOf("") }
   var noteColorDraft by remember { mutableLongStateOf(STICKY_NOTE_COLORS.first()) }
 
-  val dateText = remember { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()) }
+  val nowMillis = rememberSystemMinuteMillis()
+  val dateText = remember(nowMillis) { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(nowMillis)) }
   val greeting =
-    remember(state.customGreeting) {
+    remember(state.customGreeting, nowMillis) {
       if (state.customGreeting.isNotBlank()) {
         state.customGreeting
       } else {
-        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+        when (Calendar.getInstance().apply { timeInMillis = nowMillis }.get(Calendar.HOUR_OF_DAY)) {
           in 5..11 -> "Good morning"
           in 12..16 -> "Good afternoon"
           in 17..21 -> "Good evening"

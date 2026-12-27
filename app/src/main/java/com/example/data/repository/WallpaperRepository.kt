@@ -254,10 +254,6 @@ class WallpaperRepository(
   }
 
   private fun saveDownsampledJpeg(sourceBytes: ByteArray) {
-    val metrics = appContext.resources.displayMetrics
-    val targetWidth = metrics.widthPixels.coerceAtLeast(720)
-    val targetHeight = metrics.heightPixels.coerceAtLeast(1280)
-
     val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size, boundsOptions)
 
@@ -265,10 +261,14 @@ class WallpaperRepository(
       "Selected file is not a valid image."
     }
 
+    val isLandscape = boundsOptions.outWidth > boundsOptions.outHeight
+    val targetWidth = if (isLandscape) MAX_WALLPAPER_DIMENSION else TARGET_WALLPAPER_SHORT_SIDE
+    val targetHeight = if (isLandscape) TARGET_WALLPAPER_SHORT_SIDE else MAX_WALLPAPER_DIMENSION
+
     val decodeOptions =
       BitmapFactory.Options().apply {
         inSampleSize = calculateInSampleSize(boundsOptions, targetWidth, targetHeight)
-        inPreferredConfig = Bitmap.Config.ARGB_8888
+        inPreferredConfig = Bitmap.Config.RGB_565
       }
 
     var bitmap =
@@ -282,16 +282,23 @@ class WallpaperRepository(
         bitmap = rotated
       }
 
-      val maxDim = maxOf(targetWidth, targetHeight)
       val currentMax = maxOf(bitmap.width, bitmap.height)
-      if (currentMax > maxDim) {
-        val ratio = maxDim.toFloat() / currentMax.toFloat()
+      if (currentMax > MAX_WALLPAPER_DIMENSION) {
+        val ratio = MAX_WALLPAPER_DIMENSION.toFloat() / currentMax.toFloat()
         val scaledWidth = (bitmap.width * ratio).toInt().coerceAtLeast(1)
         val scaledHeight = (bitmap.height * ratio).toInt().coerceAtLeast(1)
         val scaled = Bitmap.createScaledBitmap(bitmap, scaledWidth, scaledHeight, true)
         if (scaled !== bitmap) {
           bitmap.recycle()
           bitmap = scaled
+        }
+      }
+
+      if (bitmap.config != Bitmap.Config.RGB_565) {
+        val rgb565 = bitmap.copy(Bitmap.Config.RGB_565, false)
+        if (rgb565 != null) {
+          bitmap.recycle()
+          bitmap = rgb565
         }
       }
 
@@ -358,6 +365,8 @@ class WallpaperRepository(
 
   companion object {
     const val WALLPAPER_FILENAME = "shashwat_wallpaper.jpg"
+    private const val MAX_WALLPAPER_DIMENSION = 1280
+    private const val TARGET_WALLPAPER_SHORT_SIDE = 720
     private const val BING_BASE_URL = "https://www.bing.com"
     private const val BING_ARCHIVE_URL =
       "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-US"

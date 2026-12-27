@@ -61,7 +61,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -440,12 +439,6 @@ fun LauncherSettingsScreen(
                     remember(state.wallpaper.filePath, state.wallpaper.versionTimestamp) {
                       state.wallpaper.filePath?.let { File(it) }?.takeIf { it.exists() }
                     }
-                  val blurMod =
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state.wallpaper.blurRadius > 0.dp) {
-                      Modifier.blur(state.wallpaper.blurRadius)
-                    } else {
-                      Modifier
-                    }
 
                   Box(
                     modifier =
@@ -459,11 +452,13 @@ fun LauncherSettingsScreen(
                         model =
                           ImageRequest.Builder(context)
                             .data(file)
+                            .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
+                            .size(1280)
                             .memoryCacheKey("preview_wp_${state.wallpaper.versionTimestamp}")
                             .build(),
                         contentDescription = "Wallpaper preview",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().then(blurMod),
+                        modifier = Modifier.fillMaxSize(),
                       )
                       Box(
                         modifier =
