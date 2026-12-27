@@ -61,24 +61,35 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.ui.layout.ContentScale
 import com.example.data.model.AppInfo
+import com.example.data.model.AppShortcutItem
+import com.example.data.model.HomeClockStyle
 import com.example.data.model.HomeFolder
+import com.example.data.model.PinnedShortcut
+import com.example.ui.components.AppContextPopup
 import com.example.ui.components.AppIconView
 import com.example.ui.components.ExpandableDock
 import com.example.ui.components.FluentGlassSurface
 import com.example.ui.components.FluentPillShape
+import com.example.ui.components.HomeClockWidget
 import com.example.ui.components.HomeFolderDialog
 import com.example.ui.components.HomeFolderIcon
+import com.example.ui.components.PopupExtraAction
 import com.example.ui.theme.FluentTextShadow
 import com.example.ui.theme.FluentTheme
-import com.example.ui.theme.HomeClockTextStyle
 import com.example.ui.theme.HomeDateTextStyle
 import com.example.ui.viewmodel.LauncherUiState
 import com.example.util.SystemControls
@@ -114,6 +125,12 @@ fun HomeWorkspacePage(
   onDoubleTapEmptySpace: () -> Unit,
   onOpenSearch: () -> Unit,
   onLaunchApp: (AppInfo) -> Unit,
+  onLaunchShortcut: (String, String) -> Unit,
+  onPinShortcutToHome: (AppShortcutItem) -> Unit,
+  onUnpinShortcut: (String) -> Unit,
+  onPinToDock: (String) -> Unit,
+  onHideApp: (String) -> Unit,
+  onRequestDefaultLauncher: () -> Unit,
   onUnpinFromHome: (String) -> Unit,
   onSwapPinnedApps: (String, String) -> Unit,
   onCreateFolder: (String, String) -> Unit,
@@ -138,6 +155,7 @@ fun HomeWorkspacePage(
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
+  val haptics = LocalHapticFeedback.current
   val acrylic = FluentTheme.acrylic
   val prefs = state.preferences
 
@@ -149,7 +167,6 @@ fun HomeWorkspacePage(
     }
   }
 
-  val timeText = remember(nowMillis) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis)) }
   val dateText = remember(nowMillis) { SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(nowMillis)) }
   val defaultGreeting =
     remember(nowMillis) {
@@ -167,6 +184,8 @@ fun HomeWorkspacePage(
   var showGreetingDialog by remember { mutableStateOf(false) }
   var greetingDraft by remember { mutableStateOf("") }
   var selectedHomeAppPkg by remember { mutableStateOf<String?>(null) }
+  var contextPopupAnchor by remember { mutableStateOf<Rect?>(null) }
+  var selectedShortcutId by remember { mutableStateOf<String?>(null) }
   var activeFolder by remember { mutableStateOf<HomeFolder?>(null) }
   var activeFolderOrigin by remember { mutableStateOf<Offset?>(null) }
   var rootCenterInRoot by remember { mutableStateOf<Offset?>(null) }
@@ -208,7 +227,10 @@ fun HomeWorkspacePage(
               if (state.isCustomizationBarVisible) onSetCustomizationBarVisible(false)
             },
             onDoubleTap = { onDoubleTapEmptySpace() },
-            onLongPress = { onSetCustomizationBarVisible(true) },
+            onLongPress = {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              onSetCustomizationBarVisible(true)
+            },
           )
         }
         .pointerInput(Unit) {
@@ -240,14 +262,11 @@ fun HomeWorkspacePage(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.Top,
         ) {
-          Text(
-            text = timeText,
-            style = HomeClockTextStyle,
-            color = Color.White,
-            modifier =
-              Modifier.clip(RoundedCornerShape(12.dp))
-                .clickable { SystemControls.openClockApp(context) }
-                .testTag("home_clock_text"),
+          HomeClockWidget(
+            clockStyle = prefs.homeClockStyle,
+            nowMillis = nowMillis,
+            dateText = dateText,
+            onClick = { SystemControls.openClockApp(context) },
           )
 
           // Battery percentage pill
@@ -291,18 +310,28 @@ fun HomeWorkspacePage(
               .padding(vertical = 2.dp)
               .testTag("home_greeting_row"),
         ) {
-          Text(
-            text = dateText,
-            style = HomeDateTextStyle,
-            color = Color.White.copy(alpha = 0.94f),
-          )
-          Text(
-            text = "  •  $displayGreeting",
-            style = HomeDateTextStyle.copy(fontWeight = FontWeight.Normal),
-            color = Color.White.copy(alpha = 0.85f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+          if (prefs.homeClockStyle != HomeClockStyle.MINIMAL_ANALOG_DIGITAL) {
+            Text(
+              text = dateText,
+              style = HomeDateTextStyle,
+              color = Color.White.copy(alpha = 0.94f),
+            )
+            Text(
+              text = "  •  $displayGreeting",
+              style = HomeDateTextStyle.copy(fontWeight = FontWeight.Normal),
+              color = Color.White.copy(alpha = 0.85f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          } else {
+            Text(
+              text = displayGreeting,
+              style = HomeDateTextStyle.copy(fontWeight = FontWeight.Normal),
+              color = Color.White.copy(alpha = 0.85f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
       }
 
@@ -311,10 +340,11 @@ fun HomeWorkspacePage(
       val maxRows = prefs.gridRows.coerceIn(5, 6)
       val maxSlots = columns * maxRows
       val homeItems =
-        remember(homeFolders, orderedPinnedApps, maxSlots) {
+        remember(homeFolders, orderedPinnedApps, prefs.pinnedShortcuts, maxSlots) {
           buildList<Any> {
             homeFolders.forEach { add(it) }
             orderedPinnedApps.forEach { add(it) }
+            prefs.pinnedShortcuts.forEach { add(it) }
           }.take(maxSlots)
         }
       val rows = homeItems.chunked(columns)
@@ -428,6 +458,7 @@ fun HomeWorkspacePage(
                               } else {
                                 detectDragGestures(
                                   onDragStart = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     draggingPkg = app.packageName
                                     dragOffset = Offset.Zero
                                     hoverTargetKey = null
@@ -440,6 +471,7 @@ fun HomeWorkspacePage(
                                   onDragEnd = {
                                     val target = hoverTargetKey
                                     if (target != null && target != app.packageName) {
+                                      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                       if (target.startsWith("folder:")) {
                                         onAddAppToFolder(target.removePrefix("folder:"), app.packageName)
                                       } else {
@@ -455,12 +487,16 @@ fun HomeWorkspacePage(
                                     dragOffset += dragAmount
                                     val origin = slotBounds[app.packageName]?.center ?: Offset.Zero
                                     val pointerPos = origin + dragOffset
-                                    hoverTargetKey =
+                                    val newTarget =
                                       slotBounds.entries
                                         .firstOrNull { (k, rect) ->
                                           k != app.packageName && rect.contains(pointerPos)
                                         }
                                         ?.key
+                                    if (newTarget != hoverTargetKey && newTarget != null) {
+                                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    hoverTargetKey = newTarget
                                   },
                                 )
                               }
@@ -470,6 +506,8 @@ fun HomeWorkspacePage(
                         AppIconView(
                           label = app.label,
                           iconBitmap = app.icon,
+                          edgeColorArgb = app.edgeColorArgb,
+                          isLegacyIcon = app.isLegacyIcon,
                           iconShape = prefs.iconShape,
                           iconSize = prefs.iconSizeDp.dp,
                           showLabel = prefs.showAppLabels,
@@ -478,7 +516,11 @@ fun HomeWorkspacePage(
                           hasSwipeShortcut = hasShortcut,
                           testTag = "home_app_${app.packageName}",
                           onClick = { onLaunchApp(app) },
-                          onLongClick = { selectedHomeAppPkg = app.packageName },
+                          onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            contextPopupAnchor = slotBounds[app.packageName]
+                            selectedHomeAppPkg = app.packageName
+                          },
                           modifier =
                             if (isDraggingThis) {
                               Modifier.graphicsLayer {
@@ -491,73 +533,68 @@ fun HomeWorkspacePage(
                               Modifier
                             },
                         )
+                      }
+                    }
 
-                        DropdownMenu(
-                          expanded = selectedHomeAppPkg == app.packageName,
-                          onDismissRequest = { selectedHomeAppPkg = null },
-                        ) {
-                          if (globalIndex > 0) {
+                    is PinnedShortcut -> {
+                      val shortcut = item
+                      val parentApp = appMap[shortcut.packageName]
+                      val resolvedShortcutIcon = state.pinnedShortcutIcons[shortcut.id] ?: parentApp?.icon
+                      Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        Box {
+                          AppIconView(
+                            label = shortcut.label,
+                            iconBitmap = resolvedShortcutIcon,
+                            iconShape = prefs.iconShape,
+                            iconSize = prefs.iconSizeDp.dp,
+                            showLabel = prefs.showAppLabels,
+                            labelColor = Color.White,
+                            testTag = "home_shortcut_${shortcut.shortcutId}",
+                            onClick = { onLaunchShortcut(shortcut.packageName, shortcut.shortcutId) },
+                            onLongClick = {
+                              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                              selectedShortcutId = shortcut.id
+                            },
+                          )
+                          // Mini parent-app badge echoing Pixel Launcher pinned shortcuts
+                          if (parentApp?.icon != null && state.pinnedShortcutIcons[shortcut.id] != null) {
+                            Image(
+                              bitmap = parentApp.icon,
+                              contentDescription = null,
+                              contentScale = ContentScale.Crop,
+                              modifier =
+                                Modifier.align(Alignment.TopEnd)
+                                  .padding(top = (prefs.iconSizeDp - 14).dp, end = 6.dp)
+                                  .size(18.dp)
+                                  .clip(CircleShape)
+                                  .background(Color.White)
+                                  .border(1.dp, Color.White, CircleShape),
+                            )
+                          }
+                          DropdownMenu(
+                            expanded = selectedShortcutId == shortcut.id,
+                            onDismissRequest = { selectedShortcutId = null },
+                          ) {
                             DropdownMenuItem(
-                              text = { Text("Move Left") },
-                              leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) },
+                              text = { Text("Remove Shortcut") },
+                              leadingIcon = { Icon(Icons.Rounded.PushPin, null) },
                               onClick = {
-                                onSwapPinnedApps(app.packageName, orderedPinnedApps[globalIndex - 1].packageName)
-                                selectedHomeAppPkg = null
+                                onUnpinShortcut(shortcut.id)
+                                selectedShortcutId = null
+                              },
+                            )
+                            DropdownMenuItem(
+                              text = { Text("App Info") },
+                              leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                              onClick = {
+                                onOpenAppInfo(shortcut.packageName)
+                                selectedShortcutId = null
                               },
                             )
                           }
-                          if (globalIndex in 0 until orderedPinnedApps.lastIndex) {
-                            DropdownMenuItem(
-                              text = { Text("Move Right") },
-                              leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowForward, null) },
-                              onClick = {
-                                onSwapPinnedApps(app.packageName, orderedPinnedApps[globalIndex + 1].packageName)
-                                selectedHomeAppPkg = null
-                              },
-                            )
-                          }
-                          DropdownMenuItem(
-                            text = { Text("Swipe-Up Shortcut") },
-                            leadingIcon = { Icon(Icons.Rounded.KeyboardArrowUp, null) },
-                            onClick = {
-                              shortcutTargetSourcePkg = app.packageName
-                              selectedHomeAppPkg = null
-                            },
-                          )
-                          if (orderedPinnedApps.size >= 2) {
-                            DropdownMenuItem(
-                              text = { Text("Create Folder") },
-                              leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null) },
-                              onClick = {
-                                folderMergeSourcePkg = app.packageName
-                                selectedHomeAppPkg = null
-                              },
-                            )
-                          }
-                          DropdownMenuItem(
-                            text = { Text("Remove from Home") },
-                            leadingIcon = { Icon(Icons.Rounded.RemoveCircleOutline, null) },
-                            onClick = {
-                              onUnpinFromHome(app.packageName)
-                              selectedHomeAppPkg = null
-                            },
-                          )
-                          DropdownMenuItem(
-                            text = { Text("App Info") },
-                            leadingIcon = { Icon(Icons.Rounded.Info, null) },
-                            onClick = {
-                              onOpenAppInfo(app.packageName)
-                              selectedHomeAppPkg = null
-                            },
-                          )
-                          DropdownMenuItem(
-                            text = { Text("Uninstall") },
-                            leadingIcon = { Icon(Icons.Rounded.Delete, null) },
-                            onClick = {
-                              onUninstallApp(app.packageName)
-                              selectedHomeAppPkg = null
-                            },
-                          )
                         }
                       }
                     }
@@ -667,7 +704,14 @@ fun HomeWorkspacePage(
         swipeUpShortcuts = prefs.swipeUpShortcuts,
         onSwipeUpShortcut = onTriggerSwipeUpShortcut,
         onAppClick = onLaunchApp,
-        onAppLongClick = { app -> selectedHomeAppPkg = app.packageName },
+        onAppLongClick = { app ->
+          contextPopupAnchor = null
+          selectedHomeAppPkg = app.packageName
+        },
+        onAppLongClickWithBounds = { app, bounds ->
+          contextPopupAnchor = bounds
+          selectedHomeAppPkg = app.packageName
+        },
         onWifiClick = { SystemControls.openWifiSettings(context) },
         onBluetoothClick = { SystemControls.openBluetoothSettings(context) },
         onTorchClick = onToggleTorch,
@@ -762,6 +806,86 @@ fun HomeWorkspacePage(
         LaunchedEffect(folder.id) {
           activeFolder = null
           activeFolderOrigin = null
+        }
+      }
+    }
+
+    // Floating Fluent / Pixel App Shortcuts Popup Card
+    selectedHomeAppPkg?.let { pkg ->
+      val targetApp = appMap[pkg]
+      if (targetApp != null) {
+        val globalIndex = orderedPinnedApps.indexOfFirst { it.packageName == pkg }
+        val extras =
+          buildList {
+            if (globalIndex > 0) {
+              add(
+                PopupExtraAction(
+                  icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                  label = "Move Left",
+                  testTag = "popup_move_left",
+                  onClick = { onSwapPinnedApps(pkg, orderedPinnedApps[globalIndex - 1].packageName) },
+                )
+              )
+            }
+            if (globalIndex in 0 until orderedPinnedApps.lastIndex) {
+              add(
+                PopupExtraAction(
+                  icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                  label = "Move Right",
+                  testTag = "popup_move_right",
+                  onClick = { onSwapPinnedApps(pkg, orderedPinnedApps[globalIndex + 1].packageName) },
+                )
+              )
+            }
+            add(
+              PopupExtraAction(
+                icon = Icons.Rounded.KeyboardArrowUp,
+                label = "Swipe-Up Shortcut",
+                testTag = "popup_swipe_shortcut",
+                onClick = { shortcutTargetSourcePkg = pkg },
+              )
+            )
+            if (globalIndex >= 0 && orderedPinnedApps.size >= 2) {
+              add(
+                PopupExtraAction(
+                  icon = Icons.Rounded.CreateNewFolder,
+                  label = "Create Folder",
+                  testTag = "popup_create_folder",
+                  onClick = { folderMergeSourcePkg = pkg },
+                )
+              )
+            }
+            if (globalIndex >= 0) {
+              add(
+                PopupExtraAction(
+                  icon = Icons.Rounded.RemoveCircleOutline,
+                  label = "Remove from Home",
+                  testTag = "popup_unpin_home",
+                  onClick = { onUnpinFromHome(pkg) },
+                )
+              )
+            }
+          }
+        AppContextPopup(
+          app = targetApp,
+          anchorBoundsInRoot = contextPopupAnchor,
+          onLaunchShortcut = { s -> onLaunchShortcut(s.packageName, s.shortcutId) },
+          onPinShortcutToHome = onPinShortcutToHome,
+          onRequestDefaultLauncher = onRequestDefaultLauncher,
+          onPinToDock = { onPinToDock(pkg) },
+          onOpenAppInfo = { onOpenAppInfo(pkg) },
+          onHideApp = { onHideApp(pkg) },
+          onUninstallApp = { onUninstallApp(pkg) },
+          onDismiss = {
+            selectedHomeAppPkg = null
+            contextPopupAnchor = null
+          },
+          extraActions = extras,
+        )
+      } else {
+        LaunchedEffect(pkg) {
+          selectedHomeAppPkg = null
+          contextPopupAnchor = null
         }
       }
     }

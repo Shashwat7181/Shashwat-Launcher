@@ -36,7 +36,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.AppIconLabelStyle
 import com.example.ui.theme.FluentTheme
 import com.example.ui.theme.FluentUiFontFamily
+import com.example.util.WallpaperColorExtractor
 
 /**
  * Four icon mask shapes matching Microsoft Launcher customization options.
@@ -100,9 +103,12 @@ fun IconShapeOption.toComposeShape(): Shape =
 
 /**
  * Converts an Android [Drawable] to a bounded [ImageBitmap] once and caches it
- * so app grids scroll smoothly without repeated allocations on low-RAM devices.
+ * alongside its edge color so app grids scroll smoothly on low-RAM devices.
  */
-private fun drawableToBoundedBitmap(drawable: Drawable, targetSizePx: Int): ImageBitmap {
+private fun drawableToBoundedBitmapWithEdge(
+  drawable: Drawable,
+  targetSizePx: Int,
+): Triple<ImageBitmap, Boolean, Long> {
   val size = targetSizePx.coerceIn(48, 256)
   val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
   val canvas = Canvas(bitmap)
@@ -110,12 +116,14 @@ private fun drawableToBoundedBitmap(drawable: Drawable, targetSizePx: Int): Imag
   drawable.setBounds(0, 0, size, size)
   drawable.draw(canvas)
   drawable.bounds = previousBounds
-  return bitmap.asImageBitmap()
+  val (isLegacy, edgeColor) = WallpaperColorExtractor.analyzeIconEdge(bitmap)
+  return Triple(bitmap.asImageBitmap(), isLegacy, edgeColor)
 }
 
 /**
- * Reusable launcher app icon with shape masking, dynamic scaling (44.dp..64.dp),
- * spring press-scale feedback (0.92f), and crisp shadowed single-line labels.
+ * Reusable launcher app icon with adaptive edge-tinted uniform masking, dynamic scaling
+ * (44.dp..64.dp), optional soft contact elevation shadow, lively spring press-scale bounce
+ * (0.88f), and crisp shadowed single-line labels.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -124,6 +132,9 @@ fun AppIconView(
   modifier: Modifier = Modifier,
   iconDrawable: Drawable? = null,
   iconBitmap: ImageBitmap? = null,
+  edgeColorArgb: Long? = null,
+  isLegacyIcon: Boolean = false,
+  showElevationShadow: Boolean = false,
   iconShape: IconShapeOption = IconShapeOption.SQUIRCLE,
   iconSize: Dp = 52.dp,
   showLabel: Boolean = true,
@@ -142,19 +153,30 @@ fun AppIconView(
   val density = LocalDensity.current
   val targetPx = remember(clampedSize, density) { with(density) { clampedSize.roundToPx() } }
 
-  val resolvedBitmap =
+  val resolvedDrawableData =
     remember(iconBitmap, iconDrawable, targetPx) {
-      iconBitmap ?: iconDrawable?.let { drawableToBoundedBitmap(it, targetPx) }
+      if (iconBitmap == null && iconDrawable != null) {
+        drawableToBoundedBitmapWithEdge(iconDrawable, targetPx)
+      } else {
+        null
+      }
+    }
+  val resolvedBitmap = iconBitmap ?: resolvedDrawableData?.first
+  val resolvedLegacy = if (iconBitmap != null) isLegacyIcon else (resolvedDrawableData?.second ?: false)
+  val resolvedEdgeColor =
+    remember(edgeColorArgb, resolvedDrawableData, resolvedBitmap) {
+      val argb = edgeColorArgb ?: resolvedDrawableData?.third
+      if (argb != null) Color(argb) else Color(0xFF243447)
     }
 
   val interactionSource = remember { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
   val pressScale by
     animateFloatAsState(
-      targetValue = if (isPressed) 0.92f else 1f,
+      targetValue = if (isPressed) 0.88f else 1f,
       animationSpec =
         spring(
-          dampingRatio = 0.55f,
+          dampingRatio = 0.48f,
           stiffness = Spring.StiffnessMediumLow,
         ),
       label = "app_icon_press_scale",
@@ -186,7 +208,29 @@ fun AppIconView(
     verticalArrangement = Arrangement.Center,
   ) {
     Box(
-      modifier = Modifier.size(clampedSize),
+      modifier =
+        Modifier.size(clampedSize)
+          .then(
+            if (showElevationShadow) {
+              Modifier.drawBehind {
+                // Soft contact shadow grounded beneath dock icons without clipping artifacts
+                val shadowCenter = Offset(size.width * 0.5f, size.height * 0.62f)
+                val shadowRadius = size.minDimension * 0.60f
+                drawCircle(
+                  brush =
+                    Brush.radialGradient(
+                      colors = listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent),
+                      center = shadowCenter,
+                      radius = shadowRadius,
+                    ),
+                  radius = shadowRadius,
+                  center = shadowCenter,
+                )
+              }
+            } else {
+              Modifier
+            }
+          ),
       contentAlignment = Alignment.Center,
     ) {
       Box(
@@ -196,7 +240,7 @@ fun AppIconView(
               if (isMasked) {
                 Modifier.clip(maskShape)
                   .background(
-                    if (resolvedBitmap != null) Color.White.copy(alpha = 0.92f) else Color.Transparent
+                    if (resolvedBitmap != null) resolvedEdgeColor else Color.Transparent
                   )
               } else {
                 Modifier
@@ -205,13 +249,21 @@ fun AppIconView(
         contentAlignment = Alignment.Center,
       ) {
         if (resolvedBitmap != null) {
+          val innerPadding =
+            when {
+              isMasked && resolvedLegacy -> 5.dp
+              isMasked -> 1.dp
+              else -> 0.dp
+            }
           Image(
             bitmap = resolvedBitmap,
             contentDescription = null,
             modifier =
               Modifier.fillMaxSize()
-                .then(if (isMasked) Modifier.padding(2.dp).clip(maskShape) else Modifier),
-            contentScale = ContentScale.Crop,
+                .then(
+                  if (isMasked) Modifier.padding(innerPadding).clip(maskShape) else Modifier
+                ),
+            contentScale = if (resolvedLegacy) ContentScale.Fit else ContentScale.Crop,
           )
         } else {
           Box(

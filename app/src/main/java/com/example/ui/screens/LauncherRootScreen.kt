@@ -31,8 +31,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -62,6 +64,7 @@ fun LauncherRootScreen(
   viewModel: LauncherViewModel,
 ) {
   val context = LocalContext.current
+  val haptics = LocalHapticFeedback.current
   val scope = rememberCoroutineScope()
   val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
   val snackbarHostState = remember { SnackbarHostState() }
@@ -218,11 +221,23 @@ fun LauncherRootScreen(
           HomeWorkspacePage(
             state = state,
             currentPage = pagerState.currentPage,
-            onSwipeUpOpenDrawer = { viewModel.openAppDrawer(focusSearch = false) },
+            onSwipeUpOpenDrawer = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              viewModel.openAppDrawer(focusSearch = false)
+            },
             onSwipeDownNotifications = viewModel::handleSwipeDownNotification,
             onDoubleTapEmptySpace = viewModel::handleDoubleTapLock,
-            onOpenSearch = { viewModel.openAppDrawer(focusSearch = true) },
+            onOpenSearch = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              viewModel.openAppDrawer(focusSearch = true)
+            },
             onLaunchApp = viewModel::launchApp,
+            onLaunchShortcut = viewModel::launchShortcut,
+            onPinShortcutToHome = viewModel::pinShortcutToHome,
+            onUnpinShortcut = viewModel::unpinShortcutFromHome,
+            onPinToDock = viewModel::pinToDock,
+            onHideApp = viewModel::hideApp,
+            onRequestDefaultLauncher = requestDefaultLauncher,
             onUnpinFromHome = viewModel::unpinFromHome,
             onSwapPinnedApps = viewModel::swapPinnedHomeApps,
             onCreateFolder = viewModel::createFolderFromDrop,
@@ -256,14 +271,18 @@ fun LauncherRootScreen(
           initialOffsetY = { it },
           animationSpec =
             spring(
-              dampingRatio = Spring.DampingRatioNoBouncy,
+              dampingRatio = 0.82f,
               stiffness = Spring.StiffnessMediumLow,
             ),
-        ) + fadeIn(),
+        ) + fadeIn(animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)),
       exit =
         slideOutVertically(
           targetOffsetY = { it },
-          animationSpec = spring(stiffness = Spring.StiffnessMedium),
+          animationSpec =
+            spring(
+              dampingRatio = 0.82f,
+              stiffness = Spring.StiffnessMediumLow,
+            ),
         ) + fadeOut(),
     ) {
       AppDrawerSheet(
@@ -272,6 +291,9 @@ fun LauncherRootScreen(
         onCategorySelect = viewModel::selectCategory,
         onSortModeChange = viewModel::setSortMode,
         onLaunchApp = viewModel::launchApp,
+        onLaunchShortcut = viewModel::launchShortcut,
+        onPinShortcutToHome = viewModel::pinShortcutToHome,
+        onRequestDefaultLauncher = requestDefaultLauncher,
         onPinToHome = viewModel::pinToHome,
         onPinToDock = viewModel::pinToDock,
         onHideApp = viewModel::hideApp,

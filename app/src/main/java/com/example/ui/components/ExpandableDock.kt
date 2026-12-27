@@ -46,9 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -84,6 +89,7 @@ fun ExpandableDock(
   onSwipeUpShortcut: (String) -> Boolean = { false },
   onAppClick: (AppInfo) -> Unit,
   onAppLongClick: (AppInfo) -> Unit,
+  onAppLongClickWithBounds: ((AppInfo, Rect?) -> Unit)? = null,
   onWifiClick: () -> Unit,
   onBluetoothClick: () -> Unit,
   onTorchClick: () -> Unit,
@@ -93,8 +99,10 @@ fun ExpandableDock(
   modifier: Modifier = Modifier,
 ) {
   val acrylic = FluentTheme.acrylic
+  val haptics = LocalHapticFeedback.current
   val dockIconSize = (iconSize - 2.dp).coerceIn(44.dp, 54.dp)
   var dragAccumulator by remember { mutableFloatStateOf(0f) }
+  val dockIconBounds = remember { mutableMapOf<String, Rect>() }
 
   Box(
     modifier =
@@ -114,8 +122,10 @@ fun ExpandableDock(
               onDragStart = { dragAccumulator = 0f },
               onDragEnd = {
                 if (dragAccumulator < -45f && !isExpanded) {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                   onExpandedChange(true)
                 } else if (dragAccumulator > 45f && isExpanded) {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                   onExpandedChange(false)
                 }
                 dragAccumulator = 0f
@@ -137,7 +147,10 @@ fun ExpandableDock(
               Modifier.fillMaxWidth()
                 .sizeIn(minHeight = 28.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .clickable { onExpandedChange(!isExpanded) }
+                .clickable {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  onExpandedChange(!isExpanded)
+                }
                 .testTag("dock_handle")
                 .semantics {
                   contentDescription = if (isExpanded) "Collapse dock" else "Expand dock"
@@ -168,6 +181,9 @@ fun ExpandableDock(
             AppIconView(
               label = app.label,
               iconBitmap = app.icon,
+              edgeColorArgb = app.edgeColorArgb,
+              isLegacyIcon = app.isLegacyIcon,
+              showElevationShadow = true,
               iconShape = iconShape,
               iconSize = dockIconSize,
               showLabel = false,
@@ -176,9 +192,20 @@ fun ExpandableDock(
               hasSwipeShortcut = hasShortcut,
               testTag = "dock_primary_${app.packageName}",
               onClick = { onAppClick(app) },
-              onLongClick = { onAppLongClick(app) },
+              onLongClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (onAppLongClickWithBounds != null) {
+                  onAppLongClickWithBounds(app, dockIconBounds["p:${app.packageName}"])
+                } else {
+                  onAppLongClick(app)
+                }
+              },
               modifier =
-                Modifier.weight(1f).pointerInput(app.packageName, hasShortcut) {
+                Modifier.weight(1f)
+                  .onGloballyPositioned { coords ->
+                    dockIconBounds["p:${app.packageName}"] = coords.boundsInRoot()
+                  }
+                  .pointerInput(app.packageName, hasShortcut) {
                   if (!hasShortcut) return@pointerInput
                   detectVerticalDragGestures(
                     onDragStart = { iconDragY = 0f },
@@ -226,6 +253,9 @@ fun ExpandableDock(
                   AppIconView(
                     label = app.label,
                     iconBitmap = app.icon,
+                    edgeColorArgb = app.edgeColorArgb,
+                    isLegacyIcon = app.isLegacyIcon,
+                    showElevationShadow = true,
                     iconShape = iconShape,
                     iconSize = (dockIconSize - 4.dp).coerceIn(44.dp, 50.dp),
                     showLabel = true,
@@ -234,8 +264,18 @@ fun ExpandableDock(
                     hasSwipeShortcut = hasShortcut,
                     testTag = "dock_secondary_${app.packageName}",
                     onClick = { onAppClick(app) },
-                    onLongClick = { onAppLongClick(app) },
-                    modifier = Modifier.weight(1f),
+                    onLongClick = {
+                      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                      if (onAppLongClickWithBounds != null) {
+                        onAppLongClickWithBounds(app, dockIconBounds["s:${app.packageName}"])
+                      } else {
+                        onAppLongClick(app)
+                      }
+                    },
+                    modifier =
+                      Modifier.weight(1f).onGloballyPositioned { coords ->
+                        dockIconBounds["s:${app.packageName}"] = coords.boundsInRoot()
+                      },
                   )
                 }
               }

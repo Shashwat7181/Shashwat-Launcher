@@ -34,8 +34,9 @@ val FluentCardShape: Shape = RoundedCornerShape(24.dp)
 val FluentPillShape: Shape = RoundedCornerShape(percent = 50)
 
 /**
- * Translucent Microsoft Fluent Acrylic surface with animated alpha blending,
- * subtle top sheen highlight, and a crisp 1.dp hairline border.
+ * Translucent Windows 11 / Microsoft Fluent Acrylic surface with animated alpha blending,
+ * inner top specular sheen, subtle bottom depth shade, and a vertical gradient rim border
+ * that catches light like beveled glass.
  *
  * Avoids heavy GPU RenderEffect blurs to stay fast and cool on low-RAM devices.
  */
@@ -46,6 +47,7 @@ fun FluentGlassSurface(
   borderWidth: Dp = 1.dp,
   elevated: Boolean = false,
   alphaOverride: Float? = null,
+  borderBrushOverride: Brush? = null,
   onClick: (() -> Unit)? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
@@ -64,11 +66,17 @@ fun FluentGlassSurface(
       animationSpec = tween(durationMillis = 220),
       label = "fluent_acrylic_surface",
     )
-  val animatedBorder by
+  val animatedRimTop by
     animateColorAsState(
-      targetValue = acrylic.hairlineBorder,
+      targetValue = acrylic.specularBorderTop,
       animationSpec = tween(durationMillis = 220),
-      label = "fluent_acrylic_border",
+      label = "fluent_acrylic_rim_top",
+    )
+  val animatedRimBottom by
+    animateColorAsState(
+      targetValue = acrylic.specularBorderBottom,
+      animationSpec = tween(durationMillis = 220),
+      label = "fluent_acrylic_rim_bottom",
     )
   val animatedSheen by
     animateColorAsState(
@@ -76,6 +84,17 @@ fun FluentGlassSurface(
       animationSpec = tween(durationMillis = 220),
       label = "fluent_acrylic_sheen",
     )
+
+  val specularBorderBrush =
+    borderBrushOverride
+      ?: Brush.verticalGradient(
+        colors =
+          listOf(
+            animatedRimTop,
+            animatedRimTop.copy(alpha = (animatedRimTop.alpha * 0.42f)),
+            animatedRimBottom,
+          )
+      )
 
   val interactionModifier =
     if (onClick != null) {
@@ -96,20 +115,28 @@ fun FluentGlassSurface(
         .clip(shape)
         .background(color = animatedSurface, shape = shape)
         .drawBehind {
+          // Top specular sheen catching overhead light
           drawRect(
             brush =
               Brush.verticalGradient(
-                colors =
-                  listOf(
-                    animatedSheen,
-                    Color.Transparent,
-                  ),
+                colors = listOf(animatedSheen, Color.Transparent),
                 startY = 0f,
                 endY = size.height * 0.45f,
               )
           )
+          // Subtle bottom depth grounding inside the glass slab
+          if (!acrylic.isLight) {
+            drawRect(
+              brush =
+                Brush.verticalGradient(
+                  colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.14f)),
+                  startY = size.height * 0.65f,
+                  endY = size.height,
+                )
+            )
+          }
         }
-        .border(border = BorderStroke(borderWidth, animatedBorder), shape = shape)
+        .border(border = BorderStroke(borderWidth, specularBorderBrush), shape = shape)
         .then(interactionModifier),
   ) {
     CompositionLocalProvider(LocalContentColor provides acrylic.primaryText) {

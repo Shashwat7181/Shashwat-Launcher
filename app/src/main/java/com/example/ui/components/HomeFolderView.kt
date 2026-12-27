@@ -59,8 +59,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -219,6 +221,7 @@ fun HomeFolderDialog(
   containerCenterInRoot: Offset? = null,
 ) {
   val acrylic = FluentTheme.acrylic
+  val haptics = LocalHapticFeedback.current
   val scope = rememberCoroutineScope()
   val progress = remember(folder.id) { Animatable(0f) }
   var isClosing by remember(folder.id) { mutableStateOf(false) }
@@ -227,10 +230,11 @@ fun HomeFolderDialog(
   var menuAppPkg by remember(folder.id) { mutableStateOf<String?>(null) }
 
   LaunchedEffect(folder.id) {
+    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     progress.animateTo(
       targetValue = 1f,
       animationSpec = spring(
-        dampingRatio = 0.72f,
+        dampingRatio = 0.82f,
         stiffness = Spring.StiffnessMediumLow,
       ),
     )
@@ -240,12 +244,13 @@ fun HomeFolderDialog(
     if (isClosing) return
     isClosing = true
     menuAppPkg = null
+    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     scope.launch {
       progress.animateTo(
         targetValue = 0f,
         animationSpec = spring(
-          dampingRatio = 0.90f,
-          stiffness = Spring.StiffnessMedium,
+          dampingRatio = 0.82f,
+          stiffness = Spring.StiffnessMediumLow,
         ),
       )
       afterClose?.invoke()
@@ -381,6 +386,8 @@ fun HomeFolderDialog(
               AppIconView(
                 label = app.label,
                 iconBitmap = app.icon,
+                edgeColorArgb = app.edgeColorArgb,
+                isLegacyIcon = app.isLegacyIcon,
                 iconShape = iconShape,
                 iconSize = 52.dp,
                 showLabel = true,

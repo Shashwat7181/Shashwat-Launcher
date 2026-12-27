@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -68,13 +71,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -90,11 +101,17 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import com.example.data.model.AppCategory
 import com.example.data.model.AppInfo
+import com.example.data.model.AppShortcutItem
+import com.example.ui.components.AppContextPopup
 import com.example.ui.components.AppIconView
 import com.example.ui.components.FluentGlassSurface
 import com.example.ui.components.FluentPillShape
+import com.example.ui.components.PopupExtraAction
 import com.example.ui.theme.FluentTheme
 import com.example.ui.viewmodel.DrawerSortMode
 import com.example.ui.viewmodel.LauncherUiState
@@ -117,6 +134,9 @@ fun AppDrawerSheet(
   onCategorySelect: (AppCategory) -> Unit,
   onSortModeChange: (DrawerSortMode) -> Unit,
   onLaunchApp: (AppInfo) -> Unit,
+  onLaunchShortcut: (String, String) -> Unit,
+  onPinShortcutToHome: (AppShortcutItem) -> Unit,
+  onRequestDefaultLauncher: () -> Unit,
   onPinToHome: (String) -> Unit,
   onPinToDock: (String) -> Unit,
   onHideApp: (String) -> Unit,
@@ -135,6 +155,7 @@ fun AppDrawerSheet(
   val gridState = rememberLazyGridState()
   val focusRequester = remember { FocusRequester() }
   val density = LocalDensity.current
+  val haptics = LocalHapticFeedback.current
 
   val contactsPermissionLauncher =
     rememberLauncherForActivityResult(
@@ -149,7 +170,9 @@ fun AppDrawerSheet(
     remember(state.searchQuery) { MathEvaluator.evaluateFormatted(state.searchQuery) }
 
   var showOverflowMenu by remember { mutableStateOf(false) }
-  var activeContextAppKey by remember { mutableStateOf<String?>(null) }
+  var activeContextApp by remember { mutableStateOf<AppInfo?>(null) }
+  var activeContextAnchor by remember { mutableStateOf<Rect?>(null) }
+  val itemBoundsMap = remember { mutableMapOf<String, Rect>() }
   var railHeightPx by remember { mutableFloatStateOf(1f) }
   var activeScrubLetter by remember { mutableStateOf<String?>(null) }
   var activeScrubY by remember { mutableFloatStateOf(0f) }
@@ -178,9 +201,103 @@ fun AppDrawerSheet(
     }
   }
 
-  Box(modifier = modifier.fillMaxSize().statusBarsPadding()) {
+  var isDismissing by remember { mutableStateOf(false) }
+  var drawerHeightPx by remember { mutableFloatStateOf(1f) }
+  val pullOffset = remember { Animatable(0f) }
+  val dismissThresholdPx = remember(density) { with(density) { 104.dp.toPx() } }
+
+  val settleOrDismiss: (Float) -> Unit = { velocityY ->
+    if (isDismissing) {
+      // Already dismissing
+    } else if (pullOffset.value > dismissThresholdPx || (pullOffset.value > 18f && velocityY > 900f)) {
+      isDismissing = true
+      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+      onDismiss()
+    } else if (pullOffset.value > 0f) {
+      scope.launch {
+        pullOffset.animateTo(
+          targetValue = 0f,
+          animationSpec =
+            spring(
+              dampingRatio = 0.82f,
+              stiffness = Spring.StiffnessMediumLow,
+            ),
+        )
+      }
+    }
+  }
+
+  val drawerNestedScrollConnection =
+    remember(dismissThresholdPx) {
+      object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+          if (source == NestedScrollSource.UserInput && pullOffset.value > 0f && available.y < 0f) {
+            val consumedY = maxOf(available.y, -pullOffset.value)
+            scope.launch { pullOffset.snapTo((pullOffset.value + consumedY).coerceAtLeast(0f)) }
+            return Offset(0f, consumedY)
+          }
+          return Offset.Zero
+        }
+
+        override fun onPostScroll(
+          consumed: Offset,
+          available: Offset,
+          source: NestedScrollSource,
+        ): Offset {
+          // Only pull the sheet down from user drag (never from fling momentum hitting row A)
+          if (source == NestedScrollSource.UserInput && available.y > 0f) {
+            val atTop =
+              gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+            if (atTop || pullOffset.value > 0f) {
+              val damped = available.y * 0.82f
+              scope.launch {
+                pullOffset.snapTo((pullOffset.value + damped).coerceAtLeast(0f))
+              }
+              return Offset(0f, available.y)
+            }
+          }
+          return Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+          if (pullOffset.value > 0f) {
+            settleOrDismiss(available.y)
+            return available
+          }
+          return Velocity.Zero
+        }
+      }
+    }
+
+  Box(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+        .onSizeChanged { drawerHeightPx = it.height.toFloat().coerceAtLeast(1f) },
+  ) {
     FluentGlassSurface(
-      modifier = Modifier.fillMaxSize().testTag("app_drawer_sheet"),
+      modifier =
+        Modifier.fillMaxSize()
+          .graphicsLayer {
+            val offset = pullOffset.value.coerceAtLeast(0f)
+            translationY = offset
+            alpha = (1f - (offset / drawerHeightPx) * 0.28f).coerceIn(0.72f, 1f)
+          }
+          .nestedScroll(drawerNestedScrollConnection)
+          .pointerInput(Unit) {
+            detectVerticalDragGestures(
+              onDragEnd = { settleOrDismiss(0f) },
+              onDragCancel = { settleOrDismiss(0f) },
+              onVerticalDrag = { _, dragAmount ->
+                val next = (pullOffset.value + dragAmount * 0.88f).coerceAtLeast(0f)
+                if (next > 0f || pullOffset.value > 0f) {
+                  scope.launch { pullOffset.snapTo(next) }
+                }
+              },
+            )
+          }
+          .testTag("app_drawer_sheet"),
       shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
       elevated = true,
       alphaOverride = if (acrylic.isLight) 0.94f else 0.90f,
@@ -506,54 +623,29 @@ fun AppDrawerSheet(
             ) {
               items(state.recentApps.take(5), key = { "recent_${it.uniqueKey}" }) { app ->
                 val recentKey = "recent_${app.uniqueKey}"
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                  modifier =
+                    Modifier.onGloballyPositioned { coords ->
+                      itemBoundsMap[recentKey] = coords.boundsInRoot()
+                    },
+                  contentAlignment = Alignment.Center,
+                ) {
                   AppIconView(
                     label = app.label,
                     iconBitmap = app.icon,
+                    edgeColorArgb = app.edgeColorArgb,
+                    isLegacyIcon = app.isLegacyIcon,
                     iconShape = prefs.iconShape,
                     iconSize = (prefs.iconSizeDp - 4).coerceIn(44, 54).dp,
                     showLabel = true,
                     labelColor = acrylic.primaryText,
                     onClick = { onLaunchApp(app) },
-                    onLongClick = { activeContextAppKey = recentKey },
+                    onLongClick = {
+                      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                      activeContextAnchor = itemBoundsMap[recentKey]
+                      activeContextApp = app
+                    },
                   )
-                  DropdownMenu(
-                    expanded = activeContextAppKey == recentKey,
-                    onDismissRequest = { activeContextAppKey = null },
-                  ) {
-                    DropdownMenuItem(
-                      text = { Text("Pin to Home") },
-                      leadingIcon = { Icon(Icons.Rounded.Home, null) },
-                      onClick = {
-                        onPinToHome(app.packageName)
-                        activeContextAppKey = null
-                      },
-                    )
-                    DropdownMenuItem(
-                      text = { Text("Pin to Dock") },
-                      leadingIcon = { Icon(Icons.Rounded.Dock, null) },
-                      onClick = {
-                        onPinToDock(app.packageName)
-                        activeContextAppKey = null
-                      },
-                    )
-                    DropdownMenuItem(
-                      text = { Text("Hide App") },
-                      leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) },
-                      onClick = {
-                        onHideApp(app.packageName)
-                        activeContextAppKey = null
-                      },
-                    )
-                    DropdownMenuItem(
-                      text = { Text("App Info") },
-                      leadingIcon = { Icon(Icons.Rounded.Info, null) },
-                      onClick = {
-                        onOpenAppInfo(app.packageName)
-                        activeContextAppKey = null
-                      },
-                    )
-                  }
                 }
               }
             }
@@ -607,10 +699,18 @@ fun AppDrawerSheet(
               modifier = Modifier.fillMaxSize().testTag("drawer_app_grid"),
             ) {
               items(state.visibleApps, key = { it.uniqueKey }) { app ->
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                  modifier =
+                    Modifier.onGloballyPositioned { coords ->
+                      itemBoundsMap[app.uniqueKey] = coords.boundsInRoot()
+                    },
+                  contentAlignment = Alignment.Center,
+                ) {
                   AppIconView(
                     label = app.label,
                     iconBitmap = app.icon,
+                    edgeColorArgb = app.edgeColorArgb,
+                    isLegacyIcon = app.isLegacyIcon,
                     iconShape = prefs.iconShape,
                     iconSize = prefs.iconSizeDp.dp,
                     showLabel = prefs.showAppLabels,
@@ -618,54 +718,12 @@ fun AppDrawerSheet(
                     hasNotificationBadge = (state.unreadNotifications[app.packageName] ?: 0) > 0,
                     testTag = "drawer_app_${app.packageName}",
                     onClick = { onLaunchApp(app) },
-                    onLongClick = { activeContextAppKey = app.uniqueKey },
+                    onLongClick = {
+                      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                      activeContextAnchor = itemBoundsMap[app.uniqueKey]
+                      activeContextApp = app
+                    },
                   )
-
-                  DropdownMenu(
-                    expanded = activeContextAppKey == app.uniqueKey,
-                    onDismissRequest = { activeContextAppKey = null },
-                  ) {
-                    DropdownMenuItem(
-                      text = { Text("Pin to Home") },
-                      leadingIcon = { Icon(Icons.Rounded.Home, null) },
-                      onClick = {
-                        onPinToHome(app.packageName)
-                        activeContextAppKey = null
-                      },
-                    )
-                    DropdownMenuItem(
-                      text = { Text("Pin to Dock") },
-                      leadingIcon = { Icon(Icons.Rounded.Dock, null) },
-                      onClick = {
-                        onPinToDock(app.packageName)
-                        activeContextAppKey = null
-                      },
-                    )
-                    DropdownMenuItem(
-                      text = { Text("Hide App") },
-                      leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) },
-                      onClick = {
-                        onHideApp(app.packageName)
-                        activeContextAppKey = null
-                      },
-                    )
-                    DropdownMenuItem(
-                      text = { Text("App Info") },
-                      leadingIcon = { Icon(Icons.Rounded.Info, null) },
-                      onClick = {
-                        onOpenAppInfo(app.packageName)
-                        activeContextAppKey = null
-                      },
-                    )
-                    DropdownMenuItem(
-                      text = { Text("Uninstall") },
-                      leadingIcon = { Icon(Icons.Rounded.Delete, null) },
-                      onClick = {
-                        onUninstallApp(app.packageName)
-                        activeContextAppKey = null
-                      },
-                    )
-                  }
                 }
               }
             }
@@ -686,6 +744,7 @@ fun AppDrawerSheet(
                             .toInt()
                             .coerceIn(0, ALPHABET.lastIndex)
                         val letter = ALPHABET[index]
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         jumpToLetter(letter)
                       }
                     }
@@ -703,6 +762,7 @@ fun AppDrawerSheet(
                           activeScrubY = y
                           if (activeScrubLetter != letter) {
                             activeScrubLetter = letter
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             jumpToLetter(letter)
                           }
                         },
@@ -761,6 +821,34 @@ fun AppDrawerSheet(
           }
         }
       }
+    }
+
+    // Floating Fluent / Pixel App Shortcuts Popup Card
+    activeContextApp?.let { targetApp ->
+      AppContextPopup(
+        app = targetApp,
+        anchorBoundsInRoot = activeContextAnchor,
+        onLaunchShortcut = { s -> onLaunchShortcut(s.packageName, s.shortcutId) },
+        onPinShortcutToHome = onPinShortcutToHome,
+        onRequestDefaultLauncher = onRequestDefaultLauncher,
+        onPinToDock = { onPinToDock(targetApp.packageName) },
+        onOpenAppInfo = { onOpenAppInfo(targetApp.packageName) },
+        onHideApp = { onHideApp(targetApp.packageName) },
+        onUninstallApp = { onUninstallApp(targetApp.packageName) },
+        onDismiss = {
+          activeContextApp = null
+          activeContextAnchor = null
+        },
+        extraActions =
+          listOf(
+            PopupExtraAction(
+              icon = Icons.Rounded.Home,
+              label = "Pin to Home",
+              testTag = "popup_pin_to_home",
+              onClick = { onPinToHome(targetApp.packageName) },
+            )
+          ),
+      )
     }
   }
 }

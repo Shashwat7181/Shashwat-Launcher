@@ -16,6 +16,12 @@ enum class AppCategory(val displayName: String) {
   SYSTEM("System"),
 }
 
+enum class HomeClockStyle(val displayName: String) {
+  CLASSIC_THIN("Classic Thin"),
+  MODERN_BOLD_STACK("Bold Stack"),
+  MINIMAL_ANALOG_DIGITAL("Analog + Digital"),
+}
+
 @Immutable
 data class WallpaperState(
   val filePath: String? = null,
@@ -25,6 +31,7 @@ data class WallpaperState(
   val isLoading: Boolean = false,
   val attribution: String? = null,
   val errorMessage: String? = null,
+  val dominantColorArgb: Long? = null,
 ) {
   val hasCustomWallpaper: Boolean
     get() = !filePath.isNullOrBlank()
@@ -36,6 +43,8 @@ data class AppInfo(
   val activityName: String,
   val label: String,
   val icon: ImageBitmap? = null,
+  val edgeColorArgb: Long? = null,
+  val isLegacyIcon: Boolean = false,
   val isSystemApp: Boolean = false,
   val category: AppCategory = AppCategory.STUDY_TOOLS,
   val launchCount: Int = 0,
@@ -44,6 +53,25 @@ data class AppInfo(
   val uniqueKey: String
     get() = "$packageName/$activityName"
 }
+
+@Immutable
+data class AppShortcutItem(
+  val packageName: String,
+  val shortcutId: String,
+  val label: String,
+  val icon: ImageBitmap? = null,
+)
+
+@Immutable
+data class PinnedShortcut(
+  val id: String,
+  val packageName: String,
+  val shortcutId: String,
+  val label: String,
+  val page: Int = 0,
+  val row: Int = 0,
+  val column: Int = 0,
+)
 
 @Immutable
 data class HomeFolder(
@@ -80,6 +108,9 @@ data class AppUsageStat(
 data class LauncherPreferences(
   val themeMode: LauncherThemeMode = LauncherThemeMode.TRANSPARENT,
   val accentColorIndex: Int = 0,
+  val autoWallpaperTint: Boolean = false,
+  val wallpaperDominantColorArgb: Long? = null,
+  val homeClockStyle: HomeClockStyle = HomeClockStyle.CLASSIC_THIN,
   val glassOpacity: Float = 0.72f,
   val gridColumns: Int = 4,
   val gridRows: Int = 5,
@@ -88,6 +119,7 @@ data class LauncherPreferences(
   val showAppLabels: Boolean = true,
   val dockApps: List<String> = emptyList(),
   val pinnedHomeApps: List<PinnedApp> = emptyList(),
+  val pinnedShortcuts: List<PinnedShortcut> = emptyList(),
   val homeFolders: List<HomeFolder> = emptyList(),
   val swipeUpShortcuts: Map<String, String> = emptyMap(),
   val hiddenApps: Set<String> = emptySet(),

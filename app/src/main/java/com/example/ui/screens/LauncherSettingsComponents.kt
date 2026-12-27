@@ -307,6 +307,8 @@ fun DockAppPickerDialog(
               AppIconView(
                 label = app.label,
                 iconBitmap = app.icon,
+                edgeColorArgb = app.edgeColorArgb,
+                isLegacyIcon = app.isLegacyIcon,
                 iconShape = iconShape,
                 iconSize = 44.dp,
                 showLabel = false,

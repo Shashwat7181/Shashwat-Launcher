@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.LruCache
@@ -19,6 +20,7 @@ import androidx.core.content.ContextCompat
 import com.example.data.model.AppCategory
 import com.example.data.model.AppInfo
 import com.example.data.model.AppUsageStat
+import com.example.util.WallpaperColorExtractor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,10 +44,16 @@ class AppRepository(
   private val packageManager = appContext.packageManager
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+  private data class CachedIcon(
+    val bitmap: ImageBitmap,
+    val edgeColorArgb: Long,
+    val isLegacyIcon: Boolean,
+  )
+
   private val iconCache =
-    object : LruCache<String, ImageBitmap>(ICON_CACHE_MAX_BYTES) {
-      override fun sizeOf(key: String, value: ImageBitmap): Int {
-        return (value.width * value.height * 4).coerceAtLeast(1)
+    object : LruCache<String, CachedIcon>(ICON_CACHE_MAX_BYTES) {
+      override fun sizeOf(key: String, value: CachedIcon): Int {
+        return (value.bitmap.width * value.bitmap.height * 4).coerceAtLeast(1)
       }
     }
 
@@ -125,13 +133,13 @@ class AppRepository(
                 pkgName
               }
 
-            val icon =
+            val cachedIcon =
               iconCache.get(cacheKey)
                 ?: try {
                   val drawable = info.loadIcon(packageManager)
-                  val bitmap = drawableToBoundedImageBitmap(drawable, ICON_BITMAP_SIZE_PX)
-                  iconCache.put(cacheKey, bitmap)
-                  bitmap
+                  val loadedIcon = buildCachedIcon(drawable, ICON_BITMAP_SIZE_PX)
+                  iconCache.put(cacheKey, loadedIcon)
+                  loadedIcon
                 } catch (_: Exception) {
                   null
                 }
@@ -146,7 +154,9 @@ class AppRepository(
               packageName = pkgName,
               activityName = activityName,
               label = label,
-              icon = icon,
+              icon = cachedIcon?.bitmap,
+              edgeColorArgb = cachedIcon?.edgeColorArgb,
+              isLegacyIcon = cachedIcon?.isLegacyIcon ?: false,
               isSystemApp = isSystem,
               category = category,
               launchCount = stat?.launchCount ?: 0,
@@ -274,14 +284,25 @@ class AppRepository(
     snapshotKeys.filter { it.startsWith(prefix) }.forEach { iconCache.remove(it) }
   }
 
-  private fun drawableToBoundedImageBitmap(drawable: Drawable, sizePx: Int): ImageBitmap {
+  private fun buildCachedIcon(drawable: Drawable, sizePx: Int): CachedIcon {
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val previousBounds = drawable.copyBounds()
     drawable.setBounds(0, 0, sizePx, sizePx)
     drawable.draw(canvas)
     drawable.bounds = previousBounds
-    return bitmap.asImageBitmap()
+    val (transparentEdge, edgeColor) = WallpaperColorExtractor.analyzeIconEdge(bitmap)
+    val isLegacy =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        drawable !is AdaptiveIconDrawable || transparentEdge
+      } else {
+        transparentEdge
+      }
+    return CachedIcon(
+      bitmap = bitmap.asImageBitmap(),
+      edgeColorArgb = edgeColor,
+      isLegacyIcon = isLegacy,
+    )
   }
 
   private fun resolveCategory(

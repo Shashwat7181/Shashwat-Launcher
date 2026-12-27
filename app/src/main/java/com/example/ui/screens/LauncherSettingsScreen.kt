@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -73,6 +75,7 @@ import coil.request.ImageRequest
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.UploadFile
+import com.example.data.model.HomeClockStyle
 import com.example.service.LauncherNotificationListenerService
 import com.example.service.ScreenLockAccessibilityService
 import com.example.ui.components.AppIconView
@@ -249,7 +252,9 @@ fun LauncherSettingsScreen(
                       SettingsCategoryRow(
                         icon = Icons.Rounded.Palette,
                         title = "Theme & Appearance",
-                        subtitle = "${prefs.themeMode.displayName} • ${prefs.accentColor.displayName}",
+                        subtitle =
+                          if (prefs.autoWallpaperTint) "${prefs.themeMode.displayName} • Auto Wallpaper Tint"
+                          else "${prefs.themeMode.displayName} • ${prefs.accentColor.displayName}",
                         testTag = "settings_cat_theme",
                         onClick = { viewModel.selectSettingsSection(SettingsSection.THEME) },
                       )
@@ -535,6 +540,54 @@ fun LauncherSettingsScreen(
                   }
                 }
 
+                item(key = "auto_wallpaper_tint") {
+                  val extractedColor =
+                    (state.wallpaper.dominantColorArgb ?: prefs.wallpaperDominantColorArgb)?.let {
+                      Color(it)
+                    }
+                  FluentGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    alphaOverride = if (acrylic.isLight) 0.78f else 0.45f,
+                  ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                      SettingsToggleRow(
+                        title = "Auto Wallpaper Tint",
+                        subtitle =
+                          if (extractedColor != null) {
+                            "Subtly tint glass cards, search rim & scroller from your wallpaper"
+                          } else {
+                            "Pick a gallery or Bing wallpaper to extract a matching Monet tint"
+                          },
+                        checked = prefs.autoWallpaperTint,
+                        testTag = "toggle_auto_wallpaper_tint",
+                        onCheckedChange = { viewModel.setAutoWallpaperTint(it) },
+                      )
+                      if (extractedColor != null) {
+                        Row(
+                          modifier =
+                            Modifier.fillMaxWidth()
+                              .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                          Box(
+                            modifier =
+                              Modifier.size(20.dp)
+                                .clip(CircleShape)
+                                .background(extractedColor)
+                                .border(1.dp, acrylic.specularBorderTop, CircleShape),
+                          )
+                          Spacer(modifier = Modifier.width(8.dp))
+                          Text(
+                            text = "Extracted dominant wallpaper tone",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = acrylic.secondaryText,
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+
                 item(key = "accent_swatches") {
                   FluentGlassSurface(
                     shape = RoundedCornerShape(22.dp),
@@ -542,7 +595,9 @@ fun LauncherSettingsScreen(
                   ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)) {
                       Text(
-                        text = "Accent Color — ${prefs.accentColor.displayName}",
+                        text =
+                          if (prefs.autoWallpaperTint) "Fallback Accent — ${prefs.accentColor.displayName}"
+                          else "Accent Color — ${prefs.accentColor.displayName}",
                         style = MaterialTheme.typography.titleSmall,
                         color = acrylic.primaryText,
                         fontWeight = FontWeight.SemiBold,
@@ -567,6 +622,45 @@ fun LauncherSettingsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
               ) {
+                item(key = "clock_style") {
+                  FluentGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    alphaOverride = if (acrylic.isLight) 0.78f else 0.45f,
+                  ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                      Text(
+                        text = "Home Clock Style",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = acrylic.primaryText,
+                        fontWeight = FontWeight.SemiBold,
+                      )
+                      Spacer(modifier = Modifier.height(4.dp))
+                      Text(
+                        text =
+                          when (prefs.homeClockStyle) {
+                            HomeClockStyle.CLASSIC_THIN -> "Sleek ultra-light horizontal clock"
+                            HomeClockStyle.MODERN_BOLD_STACK -> "Large two-line stacked hours and minutes"
+                            HomeClockStyle.MINIMAL_ANALOG_DIGITAL -> "Compact circular Fluent dial beside date & time"
+                          },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = acrylic.secondaryText,
+                      )
+                      Spacer(modifier = Modifier.height(10.dp))
+                      SettingsSegmentedSelector(
+                        options =
+                          listOf(
+                            HomeClockStyle.CLASSIC_THIN to "Classic",
+                            HomeClockStyle.MODERN_BOLD_STACK to "Bold Stack",
+                            HomeClockStyle.MINIMAL_ANALOG_DIGITAL to "Analog",
+                          ),
+                        selected = prefs.homeClockStyle,
+                        onSelect = { viewModel.setHomeClockStyle(it) },
+                        modifier = Modifier.testTag("home_clock_style_selector"),
+                      )
+                    }
+                  }
+                }
+
                 item(key = "grid_size") {
                   FluentGlassSurface(
                     shape = RoundedCornerShape(22.dp),
@@ -705,6 +799,8 @@ fun LauncherSettingsScreen(
                           AppIconView(
                             label = app.label,
                             iconBitmap = app.icon,
+                            edgeColorArgb = app.edgeColorArgb,
+                            isLegacyIcon = app.isLegacyIcon,
                             iconShape = prefs.iconShape,
                             iconSize = 44.dp,
                             showLabel = false,

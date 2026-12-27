@@ -8,6 +8,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import androidx.compose.ui.unit.dp
 import com.example.data.model.WallpaperState
+import com.example.util.WallpaperColorExtractor
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -49,15 +50,33 @@ class WallpaperRepository(
     )
   val wallpaperState: StateFlow<WallpaperState> = _wallpaperState.asStateFlow()
 
-  fun syncAppearance(dimOpacity: Float, blurRadiusDp: Float, attribution: String?) {
+  fun syncAppearance(
+    dimOpacity: Float,
+    blurRadiusDp: Float,
+    attribution: String?,
+    dominantColorArgb: Long? = null,
+  ) {
     _wallpaperState.update { current ->
       current.copy(
         dimOpacity = dimOpacity.coerceIn(0.0f, 0.80f),
         blurRadius = blurRadiusDp.coerceIn(0f, 20f).dp,
         attribution = attribution,
+        dominantColorArgb = dominantColorArgb ?: current.dominantColorArgb,
       )
     }
   }
+
+  /** Extracts the dominant color for an existing custom wallpaper if not cached yet. */
+  suspend fun ensureDominantColorExtracted() =
+    withContext(Dispatchers.IO) {
+      if (_wallpaperState.value.dominantColorArgb != null) return@withContext
+      if (!wallpaperFile.exists() || wallpaperFile.length() <= 0L) return@withContext
+      val extracted = WallpaperColorExtractor.extractDominantColor(wallpaperFile)
+      if (extracted != null) {
+        preferencesRepository.setWallpaperDominantColorArgb(extracted)
+        _wallpaperState.update { it.copy(dominantColorArgb = extracted) }
+      }
+    }
 
   /**
    * Processes a photo URI returned by ActivityResultContracts.PickVisualMedia(ImageOnly).
@@ -70,7 +89,9 @@ class WallpaperRepository(
       runCatching {
         val rawBytes = readUriBytesBounded(uri)
         saveDownsampledJpeg(rawBytes)
+        val dominantColor = WallpaperColorExtractor.extractDominantColor(wallpaperFile)
         preferencesRepository.setWallpaperAttribution(null)
+        preferencesRepository.setWallpaperDominantColorArgb(dominantColor)
         val timestamp = System.currentTimeMillis()
         _wallpaperState.update {
           it.copy(
@@ -79,6 +100,7 @@ class WallpaperRepository(
             isLoading = false,
             attribution = null,
             errorMessage = null,
+            dominantColorArgb = dominantColor,
           )
         }
         wallpaperFile.absolutePath
@@ -130,7 +152,9 @@ class WallpaperRepository(
 
         val imageBytes = downloadBytes(imageUrl, MAX_IMAGE_BYTES)
         saveDownsampledJpeg(imageBytes)
+        val dominantColor = WallpaperColorExtractor.extractDominantColor(wallpaperFile)
         preferencesRepository.setWallpaperAttribution(title)
+        preferencesRepository.setWallpaperDominantColorArgb(dominantColor)
         val timestamp = System.currentTimeMillis()
         _wallpaperState.update {
           it.copy(
@@ -139,6 +163,7 @@ class WallpaperRepository(
             isLoading = false,
             attribution = title,
             errorMessage = null,
+            dominantColorArgb = dominantColor,
           )
         }
         title
@@ -158,12 +183,14 @@ class WallpaperRepository(
         wallpaperFile.delete()
       }
       preferencesRepository.setWallpaperAttribution(null)
+      preferencesRepository.setWallpaperDominantColorArgb(null)
       _wallpaperState.update {
         it.copy(
           filePath = null,
           versionTimestamp = System.currentTimeMillis(),
           attribution = null,
           errorMessage = null,
+          dominantColorArgb = null,
         )
       }
     }

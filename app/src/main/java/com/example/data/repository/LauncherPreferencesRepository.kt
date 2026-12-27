@@ -9,13 +9,16 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppUsageStat
+import com.example.data.model.HomeClockStyle
 import com.example.data.model.HomeFolder
 import com.example.data.model.LauncherPreferences
 import com.example.data.model.PinnedApp
+import com.example.data.model.PinnedShortcut
 import com.example.data.model.StickyNote
 import com.example.ui.components.IconShapeOption
 import com.example.ui.theme.FluentAccentColor
@@ -46,6 +49,9 @@ class LauncherPreferencesRepository(
   private object Keys {
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val ACCENT_COLOR_INDEX = intPreferencesKey("accent_color_index")
+    val AUTO_WALLPAPER_TINT = booleanPreferencesKey("auto_wallpaper_tint")
+    val WALLPAPER_DOMINANT_COLOR_ARGB = longPreferencesKey("wallpaper_dominant_color_argb")
+    val HOME_CLOCK_STYLE = stringPreferencesKey("home_clock_style")
     val GLASS_OPACITY = floatPreferencesKey("glass_opacity")
     val GRID_COLUMNS = intPreferencesKey("grid_columns")
     val GRID_ROWS = intPreferencesKey("grid_rows")
@@ -54,6 +60,7 @@ class LauncherPreferencesRepository(
     val SHOW_APP_LABELS = booleanPreferencesKey("show_app_labels")
     val DOCK_APPS_JSON = stringPreferencesKey("dock_apps_json")
     val PINNED_HOME_APPS_JSON = stringPreferencesKey("pinned_home_apps_json")
+    val PINNED_SHORTCUTS_JSON = stringPreferencesKey("pinned_shortcuts_json")
     val HOME_FOLDERS_JSON = stringPreferencesKey("home_folders_json")
     val SWIPE_UP_SHORTCUTS_JSON = stringPreferencesKey("swipe_up_shortcuts_json")
     val HIDDEN_APPS = stringSetPreferencesKey("hidden_apps")
@@ -96,9 +103,17 @@ class LauncherPreferencesRepository(
         IconShapeOption.entries.firstOrNull { it.name == raw }
       } ?: IconShapeOption.SQUIRCLE
 
+    val homeClockStyle =
+      this[Keys.HOME_CLOCK_STYLE]?.let { raw ->
+        HomeClockStyle.entries.firstOrNull { it.name == raw }
+      } ?: HomeClockStyle.CLASSIC_THIN
+
     return LauncherPreferences(
       themeMode = themeMode,
       accentColorIndex = accentIndex,
+      autoWallpaperTint = this[Keys.AUTO_WALLPAPER_TINT] ?: false,
+      wallpaperDominantColorArgb = this[Keys.WALLPAPER_DOMINANT_COLOR_ARGB],
+      homeClockStyle = homeClockStyle,
       glassOpacity = (this[Keys.GLASS_OPACITY] ?: 0.72f).coerceIn(0.30f, 0.95f),
       gridColumns = (this[Keys.GRID_COLUMNS] ?: 4).coerceIn(4, 5),
       gridRows = (this[Keys.GRID_ROWS] ?: 5).coerceIn(5, 6),
@@ -107,6 +122,7 @@ class LauncherPreferencesRepository(
       showAppLabels = this[Keys.SHOW_APP_LABELS] ?: true,
       dockApps = decodeStringList(this[Keys.DOCK_APPS_JSON]).take(MAX_DOCK_APPS),
       pinnedHomeApps = decodePinnedApps(this[Keys.PINNED_HOME_APPS_JSON]),
+      pinnedShortcuts = decodePinnedShortcuts(this[Keys.PINNED_SHORTCUTS_JSON]),
       homeFolders = decodeHomeFolders(this[Keys.HOME_FOLDERS_JSON]),
       swipeUpShortcuts = decodeStringMap(this[Keys.SWIPE_UP_SHORTCUTS_JSON]),
       hiddenApps = this[Keys.HIDDEN_APPS] ?: emptySet(),
@@ -132,6 +148,24 @@ class LauncherPreferencesRepository(
   suspend fun setAccentColorIndex(index: Int) {
     val safeIndex = index.coerceIn(0, FluentAccentColor.entries.lastIndex)
     dataStore.edit { it[Keys.ACCENT_COLOR_INDEX] = safeIndex }
+  }
+
+  suspend fun setAutoWallpaperTint(enabled: Boolean) {
+    dataStore.edit { it[Keys.AUTO_WALLPAPER_TINT] = enabled }
+  }
+
+  suspend fun setWallpaperDominantColorArgb(colorArgb: Long?) {
+    dataStore.edit { prefs ->
+      if (colorArgb == null) {
+        prefs.remove(Keys.WALLPAPER_DOMINANT_COLOR_ARGB)
+      } else {
+        prefs[Keys.WALLPAPER_DOMINANT_COLOR_ARGB] = colorArgb
+      }
+    }
+  }
+
+  suspend fun setHomeClockStyle(style: HomeClockStyle) {
+    dataStore.edit { it[Keys.HOME_CLOCK_STYLE] = style.name }
   }
 
   suspend fun setGlassOpacity(opacity: Float) {
@@ -193,6 +227,23 @@ class LauncherPreferencesRepository(
     dataStore.edit { it[Keys.HOME_FOLDERS_JSON] = encodeHomeFolders(folders) }
   }
 
+  suspend fun pinShortcut(shortcut: PinnedShortcut) {
+    dataStore.edit { prefs ->
+      val current = decodePinnedShortcuts(prefs[Keys.PINNED_SHORTCUTS_JSON]).toMutableList()
+      if (current.none { it.packageName == shortcut.packageName && it.shortcutId == shortcut.shortcutId }) {
+        current.add(shortcut)
+      }
+      prefs[Keys.PINNED_SHORTCUTS_JSON] = encodePinnedShortcuts(current)
+    }
+  }
+
+  suspend fun unpinShortcut(id: String) {
+    dataStore.edit { prefs ->
+      val updated = decodePinnedShortcuts(prefs[Keys.PINNED_SHORTCUTS_JSON]).filterNot { it.id == id }
+      prefs[Keys.PINNED_SHORTCUTS_JSON] = encodePinnedShortcuts(updated)
+    }
+  }
+
   suspend fun setSwipeUpShortcut(sourcePackage: String, targetPackage: String?) {
     dataStore.edit { prefs ->
       val map = decodeStringMap(prefs[Keys.SWIPE_UP_SHORTCUTS_JSON]).toMutableMap()
@@ -213,6 +264,8 @@ class LauncherPreferencesRepository(
         .put("app", "Shashwat Launcher")
         .put("themeMode", prefs.themeMode.name)
         .put("accentColorIndex", prefs.accentColorIndex)
+        .put("autoWallpaperTint", prefs.autoWallpaperTint)
+        .put("homeClockStyle", prefs.homeClockStyle.name)
         .put("glassOpacity", prefs.glassOpacity.toDouble())
         .put("gridColumns", prefs.gridColumns)
         .put("gridRows", prefs.gridRows)
@@ -229,6 +282,7 @@ class LauncherPreferencesRepository(
         .put("wallpaperBlurRadiusDp", prefs.wallpaperBlurRadiusDp.toDouble())
         .put("dockApps", JSONArray(encodeStringList(prefs.dockApps)))
         .put("pinnedHomeApps", JSONArray(encodePinnedApps(prefs.pinnedHomeApps)))
+        .put("pinnedShortcuts", JSONArray(encodePinnedShortcuts(prefs.pinnedShortcuts)))
         .put("homeFolders", JSONArray(encodeHomeFolders(prefs.homeFolders)))
         .put("swipeUpShortcuts", JSONObject(encodeStringMap(prefs.swipeUpShortcuts)))
         .put("hiddenApps", JSONArray(encodeStringList(prefs.hiddenApps.toList())))
@@ -248,6 +302,12 @@ class LauncherPreferencesRepository(
       if (root.has("accentColorIndex")) {
         prefs[Keys.ACCENT_COLOR_INDEX] =
           root.optInt("accentColorIndex", 0).coerceIn(0, FluentAccentColor.entries.lastIndex)
+      }
+      if (root.has("autoWallpaperTint")) {
+        prefs[Keys.AUTO_WALLPAPER_TINT] = root.optBoolean("autoWallpaperTint", false)
+      }
+      root.optString("homeClockStyle").takeIf { it.isNotBlank() }?.let { raw ->
+        if (HomeClockStyle.entries.any { it.name == raw }) prefs[Keys.HOME_CLOCK_STYLE] = raw
       }
       if (root.has("glassOpacity")) {
         prefs[Keys.GLASS_OPACITY] = root.optDouble("glassOpacity", 0.72).toFloat().coerceIn(0.30f, 0.95f)
@@ -294,6 +354,9 @@ class LauncherPreferencesRepository(
       }
       root.optJSONArray("pinnedHomeApps")?.let { arr ->
         prefs[Keys.PINNED_HOME_APPS_JSON] = encodePinnedApps(decodePinnedApps(arr.toString()))
+      }
+      root.optJSONArray("pinnedShortcuts")?.let { arr ->
+        prefs[Keys.PINNED_SHORTCUTS_JSON] = encodePinnedShortcuts(decodePinnedShortcuts(arr.toString()))
       }
       root.optJSONArray("homeFolders")?.let { arr ->
         prefs[Keys.HOME_FOLDERS_JSON] = encodeHomeFolders(decodeHomeFolders(arr.toString()))
@@ -617,6 +680,52 @@ class LauncherPreferencesRepository(
               id = id,
               title = obj.optString("title").ifBlank { "Folder" },
               appPackages = pkgs,
+              page = obj.optInt("page", 0),
+              row = obj.optInt("row", 0),
+              column = obj.optInt("column", 0),
+            )
+          )
+        }
+      }
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  private fun encodePinnedShortcuts(shortcuts: List<PinnedShortcut>): String {
+    val array = JSONArray()
+    shortcuts.forEach { s ->
+      array.put(
+        JSONObject()
+          .put("id", s.id)
+          .put("packageName", s.packageName)
+          .put("shortcutId", s.shortcutId)
+          .put("label", s.label)
+          .put("page", s.page)
+          .put("row", s.row)
+          .put("column", s.column)
+      )
+    }
+    return array.toString()
+  }
+
+  private fun decodePinnedShortcuts(raw: String?): List<PinnedShortcut> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return try {
+      val array = JSONArray(raw)
+      buildList(array.length()) {
+        for (i in 0 until array.length()) {
+          val obj = array.optJSONObject(i) ?: continue
+          val id = obj.optString("id")
+          val pkg = obj.optString("packageName")
+          val shortcutId = obj.optString("shortcutId")
+          if (id.isBlank() || pkg.isBlank() || shortcutId.isBlank()) continue
+          add(
+            PinnedShortcut(
+              id = id,
+              packageName = pkg,
+              shortcutId = shortcutId,
+              label = obj.optString("label").ifBlank { "Shortcut" },
               page = obj.optInt("page", 0),
               row = obj.optInt("row", 0),
               column = obj.optInt("column", 0),

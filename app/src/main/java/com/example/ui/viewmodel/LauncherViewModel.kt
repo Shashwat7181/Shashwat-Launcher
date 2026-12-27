@@ -7,11 +7,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.compose.ui.graphics.ImageBitmap
 import com.example.data.model.AppCategory
 import com.example.data.model.AppInfo
+import com.example.data.model.AppShortcutItem
+import com.example.data.model.HomeClockStyle
 import com.example.data.model.HomeFolder
 import com.example.data.model.LauncherPreferences
 import com.example.data.model.PinnedApp
+import com.example.data.model.PinnedShortcut
 import com.example.data.model.StickyNote
 import com.example.data.model.WallpaperState
 import com.example.data.repository.AppRepository
@@ -24,6 +28,7 @@ import com.example.ui.theme.LauncherThemeMode
 import com.example.util.ContactMatch
 import com.example.util.ContactSearchHelper
 import com.example.util.DeviceResourceStats
+import com.example.util.LauncherShortcutHelper
 import com.example.util.LayoutBackupManager
 import com.example.util.ScreenTimeSummary
 import com.example.util.SystemControls
@@ -63,6 +68,7 @@ data class LauncherUiState(
   val frequentApps: List<AppInfo> = emptyList(),
   val primaryDockApps: List<AppInfo> = emptyList(),
   val secondaryDockApps: List<AppInfo> = emptyList(),
+  val pinnedShortcutIcons: Map<String, ImageBitmap> = emptyMap(),
   val isDrawerOpen: Boolean = false,
   val focusSearchOnOpen: Boolean = false,
   val isSettingsOpen: Boolean = false,
@@ -113,6 +119,7 @@ class LauncherViewModel(
   init {
     refreshSystemSnapshot()
     viewModelScope.launch { appRepository.reloadApps() }
+    viewModelScope.launch { wallpaperRepository.ensureDominantColorExtracted() }
 
     viewModelScope.launch {
       LauncherNotificationListenerService.unreadCounts.collect { counts ->
@@ -132,6 +139,7 @@ class LauncherViewModel(
           dimOpacity = prefs.wallpaperDimOpacity,
           blurRadiusDp = prefs.wallpaperBlurRadiusDp,
           attribution = prefs.wallpaperAttribution,
+          dominantColorArgb = prefs.wallpaperDominantColorArgb,
         )
 
         if (!hasSeededDefaults && apps.isNotEmpty()) {
@@ -173,6 +181,7 @@ class LauncherViewModel(
                 dimOpacity = prefs.wallpaperDimOpacity,
                 blurRadius = androidx.compose.ui.unit.Dp(prefs.wallpaperBlurRadiusDp),
                 attribution = prefs.wallpaperAttribution,
+                dominantColorArgb = wallpaper.dominantColorArgb ?: prefs.wallpaperDominantColorArgb,
               ),
             allApps = apps,
             visibleApps = filtered,
@@ -182,6 +191,31 @@ class LauncherViewModel(
             primaryDockApps = primaryDock,
             secondaryDockApps = secondaryDock,
           )
+        }
+        refreshPinnedShortcutIcons(prefs.pinnedShortcuts)
+      }
+    }
+  }
+
+  private fun refreshPinnedShortcutIcons(shortcuts: List<PinnedShortcut>) {
+    if (shortcuts.isEmpty()) return
+    val missing =
+      shortcuts.filter { it.id !in _uiState.value.pinnedShortcutIcons }
+    if (missing.isEmpty()) return
+    viewModelScope.launch(Dispatchers.IO) {
+      val loaded = mutableMapOf<String, ImageBitmap>()
+      missing.forEach { pinned ->
+        val bmp =
+          LauncherShortcutHelper.loadPinnedShortcutIcon(
+            appContext,
+            pinned.packageName,
+            pinned.shortcutId,
+          )
+        if (bmp != null) loaded[pinned.id] = bmp
+      }
+      if (loaded.isNotEmpty()) {
+        _uiState.update { current ->
+          current.copy(pinnedShortcutIcons = current.pinnedShortcutIcons + loaded)
         }
       }
     }
@@ -556,6 +590,19 @@ class LauncherViewModel(
     viewModelScope.launch { preferencesRepository.setAccentColorIndex(index) }
   }
 
+  fun setAutoWallpaperTint(enabled: Boolean) {
+    viewModelScope.launch {
+      if (enabled) {
+        wallpaperRepository.ensureDominantColorExtracted()
+      }
+      preferencesRepository.setAutoWallpaperTint(enabled)
+    }
+  }
+
+  fun setHomeClockStyle(style: HomeClockStyle) {
+    viewModelScope.launch { preferencesRepository.setHomeClockStyle(style) }
+  }
+
   fun setGlassOpacity(value: Float) {
     viewModelScope.launch { preferencesRepository.setGlassOpacity(value) }
   }
@@ -690,6 +737,46 @@ class LauncherViewModel(
       current.add(0, packageName)
       preferencesRepository.setDockApps(current.take(LauncherPreferencesRepository.MAX_DOCK_APPS))
       showSnackbar("Pinned to Dock.")
+    }
+  }
+
+  fun launchShortcut(packageName: String, shortcutId: String) {
+    val launched = LauncherShortcutHelper.startShortcut(appContext, packageName, shortcutId)
+    if (!launched) {
+      showSnackbar("Could not open shortcut.")
+    } else if (_uiState.value.isDrawerOpen) {
+      closeAppDrawer()
+    }
+  }
+
+  fun pinShortcutToHome(shortcut: AppShortcutItem) {
+    viewModelScope.launch {
+      val prefs = _uiState.value.preferences
+      val id = "${shortcut.packageName}::${shortcut.shortcutId}"
+      val pinned =
+        PinnedShortcut(
+          id = id,
+          packageName = shortcut.packageName,
+          shortcutId = shortcut.shortcutId,
+          label = shortcut.label,
+          page = 0,
+          row = 0,
+          column = 0,
+        )
+      preferencesRepository.pinShortcut(pinned)
+      shortcut.icon?.let { bmp ->
+        _uiState.update { current ->
+          current.copy(pinnedShortcutIcons = current.pinnedShortcutIcons + (id to bmp))
+        }
+      }
+      showSnackbar("Pinned \"${shortcut.label}\" to Home screen.")
+    }
+  }
+
+  fun unpinShortcutFromHome(id: String) {
+    viewModelScope.launch {
+      preferencesRepository.unpinShortcut(id)
+      showSnackbar("Removed shortcut from Home screen.")
     }
   }
 

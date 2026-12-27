@@ -57,9 +57,16 @@ class MainActivity : ComponentActivity() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
       }
 
+      val wallpaperSeedLong =
+        state.wallpaper.dominantColorArgb ?: state.preferences.wallpaperDominantColorArgb
+      val wallpaperSeedColor =
+        wallpaperSeedLong?.let { androidx.compose.ui.graphics.Color(it) }
+
       ShashwatLauncherTheme(
         themeMode = state.preferences.themeMode,
         accentColor = state.preferences.accentColor,
+        autoWallpaperTint = state.preferences.autoWallpaperTint,
+        wallpaperSeedColor = wallpaperSeedColor,
       ) {
         LauncherRootScreen(
           state = state,
