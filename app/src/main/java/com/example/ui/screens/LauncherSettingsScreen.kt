@@ -341,6 +341,93 @@ fun LauncherSettingsScreen(
                     }
                   }
                 }
+
+                // About & Developer Card
+                item(key = "about_developer_card") {
+                  FluentGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    alphaOverride = if (acrylic.isLight) 0.78f else 0.45f,
+                    modifier = Modifier.fillMaxWidth().testTag("settings_about_developer_card"),
+                  ) {
+                    Column(
+                      modifier = Modifier.fillMaxWidth().padding(18.dp),
+                      verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                      ) {
+                        Box(
+                          modifier =
+                            Modifier.size(48.dp)
+                              .clip(CircleShape)
+                              .background(acrylic.accentColor.copy(alpha = 0.20f)),
+                          contentAlignment = Alignment.Center,
+                        ) {
+                          Text(
+                            text = "SM",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = acrylic.accentColor,
+                            fontWeight = FontWeight.Bold,
+                          )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                          Text(
+                            text = "Shashwat Launcher",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = acrylic.primaryText,
+                            fontWeight = FontWeight.SemiBold,
+                          )
+                          Text(
+                            text = "Version ${com.example.BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = acrylic.secondaryText,
+                          )
+                        }
+                      }
+                      HorizontalDivider(color = acrylic.divider)
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        Text(
+                          text = "Developer",
+                          style = MaterialTheme.typography.bodyMedium,
+                          color = acrylic.secondaryText,
+                        )
+                        Text(
+                          text = "Shashwat Mishra",
+                          style = MaterialTheme.typography.bodyMedium,
+                          color = acrylic.primaryText,
+                          fontWeight = FontWeight.SemiBold,
+                        )
+                      }
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        Text(
+                          text = "Designed & Built by",
+                          style = MaterialTheme.typography.bodyMedium,
+                          color = acrylic.secondaryText,
+                        )
+                        Text(
+                          text = "Shashwat Mishra",
+                          style = MaterialTheme.typography.bodyMedium,
+                          color = acrylic.primaryText,
+                          fontWeight = FontWeight.Medium,
+                        )
+                      }
+                      Text(
+                        text = "© 2026 Shashwat Mishra • All rights reserved",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = acrylic.secondaryText.copy(alpha = 0.80f),
+                      )
+                    }
+                  }
+                }
               }
 
             SettingsSection.WALLPAPER ->

@@ -59,7 +59,7 @@ jobs:
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=Shashwat Launcher,O=Shashwat,C=IN"
+              -dname "CN=Shashwat Mishra,OU=Shashwat Launcher,O=Shashwat Mishra,C=IN"
             echo "KEYSTORE_PATH=$(pwd)/my-upload-key.jks" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"

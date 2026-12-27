@@ -1,4 +1,5 @@
-# ProGuard / R8 optimization rules for Shashwat Launcher
+# Shashwat Launcher — ProGuard / R8 optimization rules
+# Developed by Shashwat Mishra
 
 # Preserve line numbers for clean crash stack traces
 -keepattributes SourceFile,LineNumberTable

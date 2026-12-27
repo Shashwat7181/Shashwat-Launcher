@@ -295,6 +295,7 @@ class LauncherPreferencesRepository(
       JSONObject()
         .put("schemaVersion", 1)
         .put("app", "Shashwat Launcher")
+        .put("developer", "Shashwat Mishra")
         .put("themeMode", prefs.themeMode.name)
         .put("accentColorIndex", prefs.accentColorIndex)
         .put("autoWallpaperTint", prefs.autoWallpaperTint)

@@ -21,6 +21,10 @@ import com.example.ui.theme.ShashwatLauncherTheme
 import com.example.ui.viewmodel.LauncherViewModel
 import com.example.util.LauncherWidgetHost
 
+/**
+ * Main entry activity for Shashwat Launcher.
+ * Designed and developed by Shashwat Mishra.
+ */
 class MainActivity : ComponentActivity() {
 
   private val launcherViewModel: LauncherViewModel by viewModels {

@@ -1,6 +1,6 @@
 {
   "name": "Shashwat Launcher",
-  "description": "Ultra-lightweight Fluent-inspired Android launcher with custom root-layer wallpaper rendering and zero storage permissions.",
+  "description": "Ultra-lightweight Fluent-inspired Android launcher with custom root-layer wallpaper rendering and zero storage permissions. Designed and developed by Shashwat Mishra.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
