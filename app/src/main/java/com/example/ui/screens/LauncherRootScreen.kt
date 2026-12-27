@@ -44,7 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.data.model.WidgetSizePreset
-import com.example.service.ScreenLockAccessibilityService
+import com.example.ui.components.AodSleepOverlay
 import com.example.ui.components.DefaultWallpaperCanvas
 import com.example.ui.components.HiddenAppsVaultDialog
 import com.example.ui.components.WidgetPickerSheet
@@ -239,6 +239,7 @@ fun LauncherRootScreen(
   // Always keep Back inside the launcher and return smoothly to Center Home Screen
   BackHandler(enabled = true) {
     when {
+      state.isSleepModeActive -> viewModel.exitSleepMode()
       state.isWidgetPickerOpen -> viewModel.closeWidgetPicker()
       state.isVaultDialogOpen -> viewModel.closeVaultDialog()
       state.isSettingsOpen && state.settingsSection != SettingsSection.OVERVIEW ->
@@ -251,20 +252,13 @@ fun LauncherRootScreen(
     }
   }
 
-  // Display Fluent snackbars (including Enable action for Accessibility Lock)
-  LaunchedEffect(state.snackbarMessage, state.snackbarOpenAccessibility) {
+  // Display Fluent snackbars
+  LaunchedEffect(state.snackbarMessage) {
     val message = state.snackbarMessage ?: return@LaunchedEffect
-    val result =
-      snackbarHostState.showSnackbar(
-        message = message,
-        actionLabel = state.snackbarActionLabel,
-        duration =
-          if (state.snackbarActionLabel != null) SnackbarDuration.Long
-          else SnackbarDuration.Short,
-      )
-    if (result == SnackbarResult.ActionPerformed && state.snackbarOpenAccessibility) {
-      context.startActivity(ScreenLockAccessibilityService.openAccessibilitySettingsIntent())
-    }
+    snackbarHostState.showSnackbar(
+      message = message,
+      duration = SnackbarDuration.Short,
+    )
     viewModel.consumeSnackbar()
   }
 
@@ -339,7 +333,7 @@ fun LauncherRootScreen(
               viewModel.openAppDrawer(focusSearch = false)
             },
             onSwipeDownNotifications = viewModel::handleSwipeDownNotification,
-            onDoubleTapEmptySpace = viewModel::handleDoubleTapLock,
+            onDoubleTapEmptySpace = viewModel::enterSleepMode,
             onOpenSearch = {
               haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
               viewModel.openAppDrawer(focusSearch = true)
@@ -491,5 +485,19 @@ fun LauncherRootScreen(
           .navigationBarsPadding()
           .padding(bottom = 96.dp, start = 16.dp, end = 16.dp),
     )
+
+    // 7. Play Protect-Safe OLED AOD Sleep Mode Overlay
+    AnimatedVisibility(
+      visible = state.isSleepModeActive,
+      enter = fadeIn(),
+      exit = fadeOut(),
+    ) {
+      AodSleepOverlay(
+        batteryPercent = state.batteryPercent,
+        isCharging = state.isCharging,
+        restoreStatusBar = state.preferences.showStatusBar,
+        onWake = viewModel::exitSleepMode,
+      )
+    }
   }
 }

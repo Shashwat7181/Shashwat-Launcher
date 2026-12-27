@@ -352,7 +352,7 @@ fun GlanceFeedPage(
                         iconSize = 48.dp,
                         showLabel = true,
                         labelColor = acrylic.primaryText,
-                        hasNotificationBadge = (state.unreadNotifications[app.packageName] ?: 0) > 0,
+                        hasNotificationBadge = false,
                         onClick = { onLaunchApp(app) },
                       )
                     }

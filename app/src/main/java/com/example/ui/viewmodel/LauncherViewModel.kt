@@ -23,8 +23,6 @@ import com.example.data.model.WidgetSizePreset
 import com.example.data.repository.AppRepository
 import com.example.data.repository.LauncherPreferencesRepository
 import com.example.data.repository.WallpaperRepository
-import com.example.service.LauncherNotificationListenerService
-import com.example.service.ScreenLockAccessibilityService
 import com.example.ui.components.IconShapeOption
 import com.example.ui.theme.LauncherThemeMode
 import com.example.util.ContactMatch
@@ -80,13 +78,11 @@ data class LauncherUiState(
   val selectedCategory: AppCategory = AppCategory.ALL,
   val contactMatches: List<ContactMatch> = emptyList(),
   val hasContactsPermission: Boolean = false,
-  val unreadNotifications: Map<String, Int> = emptyMap(),
-  val isNotificationDotsEnabled: Boolean = false,
   val sortMode: DrawerSortMode = DrawerSortMode.A_TO_Z,
-  val isAccessibilityLockEnabled: Boolean = false,
   val isDefaultLauncher: Boolean = false,
   val isVaultDialogOpen: Boolean = false,
   val isWidgetPickerOpen: Boolean = false,
+  val isSleepModeActive: Boolean = false,
   val isCustomizationBarVisible: Boolean = false,
   val isTorchOn: Boolean = false,
   val isAutoRotateOn: Boolean = false,
@@ -98,8 +94,6 @@ data class LauncherUiState(
   val screenTimeSummary: ScreenTimeSummary = ScreenTimeSummary(hasPermission = false),
   val customGreeting: String = "",
   val snackbarMessage: String? = null,
-  val snackbarActionLabel: String? = null,
-  val snackbarOpenAccessibility: Boolean = false,
 )
 
 /**
@@ -123,12 +117,6 @@ class LauncherViewModel(
     refreshSystemSnapshot()
     viewModelScope.launch { appRepository.reloadApps() }
     viewModelScope.launch { wallpaperRepository.ensureDominantColorExtracted() }
-
-    viewModelScope.launch {
-      LauncherNotificationListenerService.unreadCounts.collect { counts ->
-        _uiState.update { it.copy(unreadNotifications = counts) }
-      }
-    }
 
     viewModelScope.launch {
       combine(
@@ -324,9 +312,6 @@ class LauncherViewModel(
   fun refreshSystemSnapshot() {
     viewModelScope.launch(Dispatchers.IO) {
       val labels = _uiState.value.allApps.associate { it.packageName to it.label }
-      val accessibilityEnabled =
-        ScreenLockAccessibilityService.isAccessibilityServiceEnabled(appContext)
-      val notifDotsEnabled = LauncherNotificationListenerService.isEnabled(appContext)
       val contactsPerm = ContactSearchHelper.hasContactsPermission(appContext)
       val defaultLauncher = SystemControls.isDefaultLauncher(appContext)
       val writeSettings = SystemControls.hasWriteSettingsPermission(appContext)
@@ -339,8 +324,6 @@ class LauncherViewModel(
 
       _uiState.update {
         it.copy(
-          isAccessibilityLockEnabled = accessibilityEnabled,
-          isNotificationDotsEnabled = notifDotsEnabled,
           hasContactsPermission = contactsPerm,
           isDefaultLauncher = defaultLauncher,
           hasWriteSettingsPermission = writeSettings,
@@ -515,6 +498,7 @@ class LauncherViewModel(
         settingsSection = SettingsSection.OVERVIEW,
         isVaultDialogOpen = false,
         isWidgetPickerOpen = false,
+        isSleepModeActive = false,
         isCustomizationBarVisible = false,
         homeReturnNonce = it.homeReturnNonce + 1,
       )
@@ -546,22 +530,18 @@ class LauncherViewModel(
     }
   }
 
-  fun handleDoubleTapLock() {
+  fun enterSleepMode() {
     if (!_uiState.value.preferences.doubleTapToLock) return
-    val locked = ScreenLockAccessibilityService.lockScreenNow()
-    if (!locked) {
-      val enabled = ScreenLockAccessibilityService.isAccessibilityServiceEnabled(appContext)
-      _uiState.update {
-        it.copy(
-          isAccessibilityLockEnabled = enabled,
-          snackbarMessage =
-            if (enabled) "Double-tap lock is unavailable on this Android version."
-            else "Enable Accessibility lock to turn off the screen with a double-tap.",
-          snackbarActionLabel = if (enabled) null else "Enable",
-          snackbarOpenAccessibility = !enabled,
-        )
-      }
+    _uiState.update {
+      it.copy(
+        isSleepModeActive = true,
+        isCustomizationBarVisible = false,
+      )
     }
+  }
+
+  fun exitSleepMode() {
+    _uiState.update { it.copy(isSleepModeActive = false) }
   }
 
   fun handleSwipeDownNotification() {
@@ -987,23 +967,11 @@ class LauncherViewModel(
   }
 
   fun showSnackbar(message: String) {
-    _uiState.update {
-      it.copy(
-        snackbarMessage = message,
-        snackbarActionLabel = null,
-        snackbarOpenAccessibility = false,
-      )
-    }
+    _uiState.update { it.copy(snackbarMessage = message) }
   }
 
   fun consumeSnackbar() {
-    _uiState.update {
-      it.copy(
-        snackbarMessage = null,
-        snackbarActionLabel = null,
-        snackbarOpenAccessibility = false,
-      )
-    }
+    _uiState.update { it.copy(snackbarMessage = null) }
   }
 
   override fun onCleared() {

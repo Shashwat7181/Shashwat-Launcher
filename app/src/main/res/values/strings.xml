@@ -1,6 +1,3 @@
 <resources>
     <string name="app_name">Shashwat Launcher</string>
-    <string name="accessibility_service_label">Shashwat Double-Tap Lock</string>
-    <string name="accessibility_service_description">Allows Shashwat Launcher to lock the screen when you double-tap an empty area on the home screen. It never reads screen content or captures gestures.</string>
-    <string name="notification_listener_label">Shashwat Notification Dots</string>
 </resources>

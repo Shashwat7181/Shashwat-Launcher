@@ -715,7 +715,7 @@ fun AppDrawerSheet(
                     iconSize = prefs.iconSizeDp.dp,
                     showLabel = prefs.showAppLabels,
                     labelColor = acrylic.primaryText,
-                    hasNotificationBadge = (state.unreadNotifications[app.packageName] ?: 0) > 0,
+                    hasNotificationBadge = false,
                     testTag = "drawer_app_${app.packageName}",
                     onClick = { onLaunchApp(app) },
                     onLongClick = {

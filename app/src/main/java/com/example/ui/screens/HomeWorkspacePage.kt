@@ -449,8 +449,7 @@ fun HomeWorkspacePage(
                         item.appPackages.mapNotNull { pkg ->
                           appMap[pkg]?.takeIf { it.packageName !in prefs.hiddenApps }
                         }
-                      val hasBadge =
-                        folderApps.any { (state.unreadNotifications[it.packageName] ?: 0) > 0 }
+                      val hasBadge = false
                       val isHover = hoverTargetKey == "folder:${item.id}"
                       Box(
                         modifier =
@@ -574,7 +573,7 @@ fun HomeWorkspacePage(
                           iconSize = prefs.iconSizeDp.dp,
                           showLabel = prefs.showAppLabels,
                           labelColor = Color.White,
-                          hasNotificationBadge = (state.unreadNotifications[app.packageName] ?: 0) > 0,
+                          hasNotificationBadge = false,
                           hasSwipeShortcut = hasShortcut,
                           testTag = "home_app_${app.packageName}",
                           onClick = { onLaunchApp(app) },
@@ -763,7 +762,7 @@ fun HomeWorkspacePage(
         isAutoRotateOn = state.isAutoRotateOn,
         brightnessLevel = state.brightnessLevel,
         hasWriteSettingsPermission = state.hasWriteSettingsPermission,
-        unreadCounts = state.unreadNotifications,
+        unreadCounts = emptyMap(),
         swipeUpShortcuts = prefs.swipeUpShortcuts,
         onSwipeUpShortcut = onTriggerSwipeUpShortcut,
         onAppClick = onLaunchApp,
@@ -867,7 +866,7 @@ fun HomeWorkspacePage(
           folder = liveFolder,
           apps = innerApps,
           iconShape = prefs.iconShape,
-          unreadCounts = state.unreadNotifications,
+          unreadCounts = emptyMap(),
           onRename = { newTitle -> onRenameFolder(liveFolder.id, newTitle) },
           onLaunchApp = onLaunchApp,
           onRemoveApp = { pkg -> onRemoveAppFromFolder(liveFolder.id, pkg) },

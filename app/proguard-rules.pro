@@ -1,21 +1,49 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ProGuard / R8 optimization rules for Shashwat Launcher
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve line numbers for clean crash stack traces
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Kotlin Coroutines
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-keepclassmembers class kotlinx.coroutines.** {
+    volatile <fields>;
+}
+-dontwarn kotlinx.coroutines.debug.**
+-dontwarn kotlin.coroutines.jvm.internal.**
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Kotlin metadata & annotations
+-keepattributes *Annotation*,InnerClasses,Signature,EnclosingMethod
+
+# DataStore Preferences & Protobuf runtime
+-keep class androidx.datastore.** { *; }
+-keepclassmembers class androidx.datastore.preferences.protobuf.** {
+    <fields>;
+    <methods>;
+}
+-dontwarn androidx.datastore.**
+
+# Coil image loader & OkHttp / Okio optional deps
+-keep class coil.** { *; }
+-dontwarn coil.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn java.lang.invoke.StringConcatFactory
+
+# Jetpack Compose & ViewModel safety
+-keepclassmembers class * extends androidx.lifecycle.ViewModel {
+    public <init>(...);
+}
+-keepclassmembers class * extends androidx.lifecycle.AndroidViewModel {
+    public <init>(android.app.Application);
+}
+-keep @androidx.compose.runtime.Immutable class * { *; }
+-keep @androidx.compose.runtime.Stable class * { *; }
+
+# Keep custom AppWidgetHostView & data models
+-keep class com.example.util.LauncherAppWidgetHostView { *; }
+-keep class com.example.data.model.** { *; }
+
+# Keep Android hidden reflection call used for swipe-down shade expansion
+-dontwarn android.app.StatusBarManager

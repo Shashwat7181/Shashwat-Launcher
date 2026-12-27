@@ -72,12 +72,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.UploadFile
 import com.example.data.model.HomeClockStyle
-import com.example.service.LauncherNotificationListenerService
-import com.example.service.ScreenLockAccessibilityService
 import com.example.ui.components.AppIconView
 import com.example.ui.components.DefaultWallpaperCanvas
 import com.example.ui.components.FluentGlassSurface
@@ -289,9 +286,9 @@ fun LauncherSettingsScreen(
                         icon = Icons.Rounded.TouchApp,
                         title = "Gestures",
                         subtitle =
-                          if (state.isAccessibilityLockEnabled) "Double-tap lock active"
-                          else "Configure screen lock & shade gestures",
-                        badgeText = if (state.isAccessibilityLockEnabled) "Active" else null,
+                          if (prefs.doubleTapToLock) "Double-tap AOD sleep mode active"
+                          else "Configure sleep clock & shade gestures",
+                        badgeText = if (prefs.doubleTapToLock) "Active" else null,
                         testTag = "settings_cat_gestures",
                         onClick = { viewModel.selectSettingsSection(SettingsSection.GESTURES) },
                       )
@@ -939,47 +936,25 @@ fun LauncherSettingsScreen(
                   ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                       SettingsToggleRow(
-                        title = "Double-Tap Screen Lock",
-                        subtitle = "Double-tap empty Home space to lock screen",
+                        title = "Double-Tap AOD Sleep Mode",
+                        subtitle = "Double-tap empty Home space for a low-brightness OLED sleep clock",
                         checked = prefs.doubleTapToLock,
                         testTag = "toggle_double_tap_lock",
                         onCheckedChange = { viewModel.setDoubleTapToLock(it) },
                       )
-                      Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                      Box(
+                        modifier =
+                          Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                            .clip(FluentPillShape)
+                            .background(Color(0x284CAF50))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                       ) {
-                        Box(
-                          modifier =
-                            Modifier.clip(FluentPillShape)
-                              .background(
-                                if (state.isAccessibilityLockEnabled) Color(0x284CAF50)
-                                else Color(0x28FF9800)
-                              )
-                              .padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                          Text(
-                            text =
-                              if (state.isAccessibilityLockEnabled) "Accessibility Service Active"
-                              else "Service Not Enabled",
-                            style = MaterialTheme.typography.labelMedium,
-                            color =
-                              if (state.isAccessibilityLockEnabled) Color(0xFF4CAF50)
-                              else Color(0xFFFFB74D),
-                            fontWeight = FontWeight.SemiBold,
-                          )
-                        }
-                        TextButton(
-                          onClick = {
-                            context.startActivity(
-                              ScreenLockAccessibilityService.openAccessibilitySettingsIntent()
-                            )
-                          },
-                          modifier = Modifier.sizeIn(minHeight = 48.dp).testTag("open_accessibility_settings_button"),
-                        ) {
-                          Text(if (state.isAccessibilityLockEnabled) "Manage" else "Enable")
-                        }
+                        Text(
+                          text = "Play Protect Safe • No Accessibility Access Required",
+                          style = MaterialTheme.typography.labelMedium,
+                          color = Color(0xFF4CAF50),
+                          fontWeight = FontWeight.SemiBold,
+                        )
                       }
                       HorizontalDivider(color = acrylic.divider, modifier = Modifier.padding(horizontal = 16.dp))
                       SettingsToggleRow(
@@ -988,19 +963,6 @@ fun LauncherSettingsScreen(
                         checked = prefs.swipeDownNotification,
                         testTag = "toggle_swipe_down_notifications",
                         onCheckedChange = { viewModel.setSwipeDownNotification(it) },
-                      )
-                      HorizontalDivider(color = acrylic.divider, modifier = Modifier.padding(horizontal = 16.dp))
-                      SettingsCategoryRow(
-                        icon = Icons.Rounded.NotificationsActive,
-                        title = "Notification Dots",
-                        subtitle =
-                          if (state.isNotificationDotsEnabled) "Showing unread Fluent dots on app icons"
-                          else "Enable Notification Access for icon badges",
-                        badgeText = if (state.isNotificationDotsEnabled) "Active" else null,
-                        testTag = "settings_notification_dots_row",
-                        onClick = {
-                          context.startActivity(LauncherNotificationListenerService.openSettingsIntent())
-                        },
                       )
                     }
                   }
