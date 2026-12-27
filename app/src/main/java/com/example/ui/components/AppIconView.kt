@@ -50,6 +50,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -142,6 +144,7 @@ fun AppIconView(
   hasNotificationBadge: Boolean = false,
   hasSwipeShortcut: Boolean = false,
   badgeColor: Color? = null,
+  highlightQuery: String = "",
   testTag: String? = null,
   onClick: () -> Unit = {},
   onLongClick: (() -> Unit)? = null,
@@ -311,16 +314,51 @@ fun AppIconView(
     }
 
     if (showLabel) {
+      val accentColor = acrylic.accentColor
+      val displayLabel =
+        remember(label, highlightQuery, accentColor) {
+          val q = highlightQuery.trim()
+          if (q.isEmpty()) {
+            null
+          } else {
+            buildAnnotatedString {
+              append(label)
+              var startIndex = 0
+              while (startIndex < label.length) {
+                val matchIndex = label.indexOf(q, startIndex = startIndex, ignoreCase = true)
+                if (matchIndex < 0) break
+                addStyle(
+                  style = SpanStyle(color = accentColor, fontWeight = FontWeight.Bold),
+                  start = matchIndex,
+                  end = matchIndex + q.length,
+                )
+                startIndex = matchIndex + q.length
+              }
+            }
+          }
+        }
       Spacer(modifier = Modifier.height(6.dp))
-      Text(
-        text = label,
-        style = AppIconLabelStyle.copy(shadow = acrylic.iconLabelShadow),
-        color = labelColor,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.widthIn(max = clampedSize + 20.dp),
-      )
+      if (displayLabel != null) {
+        Text(
+          text = displayLabel,
+          style = AppIconLabelStyle.copy(shadow = acrylic.iconLabelShadow),
+          color = labelColor,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.widthIn(max = clampedSize + 20.dp),
+        )
+      } else {
+        Text(
+          text = label,
+          style = AppIconLabelStyle.copy(shadow = acrylic.iconLabelShadow),
+          color = labelColor,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.widthIn(max = clampedSize + 20.dp),
+        )
+      }
     }
   }
 }
