@@ -12,6 +12,7 @@ import com.example.data.model.AppCategory
 import com.example.data.model.AppInfo
 import com.example.data.model.AppShortcutItem
 import com.example.data.model.HomeClockStyle
+import com.example.data.model.HomeCustomizationAction
 import com.example.data.model.HomeFolder
 import com.example.data.model.HomeWidgetRecord
 import com.example.data.model.LauncherPreferences
@@ -561,6 +562,44 @@ class LauncherViewModel(
     }
   }
 
+  fun selectWeatherCityByName(cityName: String) {
+    val trimmed = cityName.trim()
+    if (trimmed.length < 2) {
+      showSnackbar("Enter at least 2 letters for a city name.")
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(weather = it.weather.copy(isSearchingCities = true, errorMessage = null))
+      }
+      WeatherRepository.searchCities(trimmed)
+        .onSuccess { results ->
+          val bestMatch = results.firstOrNull()
+          if (bestMatch != null) {
+            preferencesRepository.setWeatherLocation(
+              bestMatch.name,
+              bestMatch.latitude,
+              bestMatch.longitude,
+            )
+            _uiState.update {
+              it.copy(
+                weather = it.weather.copy(cityResults = emptyList(), isSearchingCities = false)
+              )
+            }
+            refreshWeather(bestMatch.name, bestMatch.latitude, bestMatch.longitude, bestMatch.region)
+            showSnackbar("Weather updated for ${bestMatch.name}.")
+          } else {
+            _uiState.update { it.copy(weather = it.weather.copy(isSearchingCities = false)) }
+            showSnackbar("City \"$trimmed\" not found.")
+          }
+        }
+        .onFailure {
+          _uiState.update { it.copy(weather = it.weather.copy(isSearchingCities = false)) }
+          showSnackbar("Check internet connection to look up \"$trimmed\".")
+        }
+    }
+  }
+
   fun openSettings(section: SettingsSection = SettingsSection.OVERVIEW) {
     _uiState.update {
       it.copy(
@@ -626,8 +665,8 @@ class LauncherViewModel(
     }
   }
 
-  fun enterSleepMode() {
-    if (!_uiState.value.preferences.doubleTapToLock) return
+  fun enterSleepMode(force: Boolean = false) {
+    if (!force && !_uiState.value.preferences.doubleTapToLock) return
     _uiState.update {
       it.copy(
         isSleepModeActive = true,
@@ -806,6 +845,41 @@ class LauncherViewModel(
         current.add(safeIndex, packageName)
       }
       preferencesRepository.setDockApps(current.take(LauncherPreferencesRepository.MAX_DOCK_APPS))
+    }
+  }
+
+  fun moveCustomizationBarSlot(fromIndex: Int, toIndex: Int) {
+    viewModelScope.launch {
+      val current = _uiState.value.preferences.customizationBarActions.toMutableList()
+      if (fromIndex in current.indices && toIndex in current.indices && fromIndex != toIndex) {
+        val moved = current.removeAt(fromIndex)
+        current.add(toIndex, moved)
+        preferencesRepository.setCustomizationBarActions(current)
+      }
+    }
+  }
+
+  fun replaceCustomizationBarSlot(slotIndex: Int, action: HomeCustomizationAction) {
+    viewModelScope.launch {
+      val current = _uiState.value.preferences.customizationBarActions.toMutableList()
+      if (slotIndex !in current.indices) return@launch
+      val existingIndex = current.indexOf(action)
+      if (existingIndex == slotIndex) return@launch
+      if (existingIndex in current.indices) {
+        val displaced = current[slotIndex]
+        current[slotIndex] = action
+        current[existingIndex] = displaced
+      } else {
+        current[slotIndex] = action
+      }
+      preferencesRepository.setCustomizationBarActions(current)
+    }
+  }
+
+  fun resetCustomizationBarActions() {
+    viewModelScope.launch {
+      preferencesRepository.setCustomizationBarActions(HomeCustomizationAction.DEFAULT_BAR_ACTIONS)
+      showSnackbar("Customization bar reset to default.")
     }
   }
 

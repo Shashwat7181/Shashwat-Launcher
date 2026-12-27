@@ -5,8 +5,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
@@ -77,12 +81,14 @@ import androidx.compose.ui.layout.ContentScale
 import com.example.data.model.AppInfo
 import com.example.data.model.AppShortcutItem
 import com.example.data.model.HomeClockStyle
+import com.example.data.model.HomeCustomizationAction
 import com.example.data.model.HomeFolder
 import com.example.data.model.PinnedShortcut
 import com.example.data.model.WeatherCityResult
 import com.example.ui.components.AppContextPopup
 import com.example.ui.components.AppIconView
 import com.example.ui.components.CompactHomeWeatherWidget
+import com.example.ui.components.CustomizationBarEditorDialog
 import com.example.ui.components.ExpandableDock
 import com.example.ui.components.FluentGlassSurface
 import com.example.ui.components.FluentPillShape
@@ -91,6 +97,7 @@ import com.example.ui.components.HomeFolderDialog
 import com.example.ui.components.HomeFolderIcon
 import com.example.ui.components.PopupExtraAction
 import com.example.ui.components.WeatherCityPickerDialog
+import com.example.ui.components.fluentIcon
 import com.example.ui.theme.FluentTextShadow
 import com.example.ui.theme.FluentTheme
 import com.example.ui.theme.HomeDateTextStyle
@@ -174,6 +181,14 @@ fun HomeWorkspacePage(
   onRemoveWidget: (Int) -> Unit,
   onOpenHiddenVault: () -> Unit,
   onOpenSettings: () -> Unit,
+  onFetchBingWallpaper: () -> Unit,
+  onEnterSleepMode: () -> Unit,
+  onOpenHomeLayoutSettings: () -> Unit,
+  onOpenDockSettings: () -> Unit,
+  onOpenGesturesSettings: () -> Unit,
+  onMoveCustomizationSlot: (Int, Int) -> Unit,
+  onReplaceCustomizationSlot: (Int, HomeCustomizationAction) -> Unit,
+  onResetCustomizationSlots: () -> Unit,
   onToggleTorch: () -> Unit,
   onToggleAutoRotate: () -> Unit,
   onBrightnessChange: (Int) -> Unit,
@@ -181,6 +196,7 @@ fun HomeWorkspacePage(
   onRefreshWeather: () -> Unit,
   onSearchWeatherCity: (String) -> Unit,
   onSelectWeatherCity: (WeatherCityResult) -> Unit,
+  onApplyWeatherCityName: (String) -> Unit,
   onRemoveWeather: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -217,6 +233,8 @@ fun HomeWorkspacePage(
   var folderMergeSourcePkg by remember { mutableStateOf<String?>(null) }
   var selectedWidgetId by remember { mutableStateOf<Int?>(null) }
   var showWeatherCityPicker by remember { mutableStateOf(false) }
+  var showBarEditor by remember { mutableStateOf(false) }
+  var barEditorInitialSlot by remember { mutableStateOf<Int?>(null) }
   var verticalDragSum by remember { mutableFloatStateOf(0f) }
 
   // Unified long-press / drag-to-folder GPU-only state (zero parent recomposition per move pixel)
@@ -953,6 +971,25 @@ fun HomeWorkspacePage(
     }
 
     // Long-Press Bottom Customization Bar
+    val executeCustomizationAction: (HomeCustomizationAction) -> Unit = { action ->
+      onSetCustomizationBarVisible(false)
+      when (action) {
+        HomeCustomizationAction.WALLPAPER -> onOpenWallpaperPicker()
+        HomeCustomizationAction.THEMES -> onOpenThemes()
+        HomeCustomizationAction.WIDGETS -> onOpenWidgets()
+        HomeCustomizationAction.HIDDEN -> onOpenHiddenVault()
+        HomeCustomizationAction.SETTINGS -> onOpenSettings()
+        HomeCustomizationAction.BING_WALLPAPER -> onFetchBingWallpaper()
+        HomeCustomizationAction.APP_DRAWER -> onSwipeUpOpenDrawer()
+        HomeCustomizationAction.SEARCH -> onOpenSearch()
+        HomeCustomizationAction.SLEEP_AOD -> onEnterSleepMode()
+        HomeCustomizationAction.TORCH -> onToggleTorch()
+        HomeCustomizationAction.HOME_LAYOUT -> onOpenHomeLayoutSettings()
+        HomeCustomizationAction.DOCK_SETTINGS -> onOpenDockSettings()
+        HomeCustomizationAction.GESTURES -> onOpenGesturesSettings()
+      }
+    }
+
     AnimatedVisibility(
       visible = state.isCustomizationBarVisible,
       enter = slideInVertically { it } + fadeIn(),
@@ -960,7 +997,8 @@ fun HomeWorkspacePage(
       modifier =
         Modifier.align(Alignment.BottomCenter)
           .zIndex(10f)
-          .padding(horizontal = 16.dp, vertical = 24.dp),
+          .navigationBarsPadding()
+          .padding(horizontal = 16.dp, vertical = 16.dp),
     ) {
       FluentGlassSurface(
         modifier =
@@ -971,62 +1009,82 @@ fun HomeWorkspacePage(
         elevated = true,
         alphaOverride = 0.92f,
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 4.dp),
-          horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-          CustomizationAction(
-            icon = Icons.Rounded.Wallpaper,
-            label = "Wallpaper",
-            testTag = "customize_wallpaper",
-            modifier = Modifier.weight(1f),
-            onClick = {
-              onSetCustomizationBarVisible(false)
-              onOpenWallpaperPicker()
-            },
-          )
-          CustomizationAction(
-            icon = Icons.Rounded.Palette,
-            label = "Themes",
-            testTag = "customize_themes",
-            modifier = Modifier.weight(1f),
-            onClick = {
-              onSetCustomizationBarVisible(false)
-              onOpenThemes()
-            },
-          )
-          CustomizationAction(
-            icon = Icons.Rounded.Widgets,
-            label = "Widgets",
-            testTag = "customize_widgets",
-            modifier = Modifier.weight(1f),
-            onClick = {
-              onSetCustomizationBarVisible(false)
-              onOpenWidgets()
-            },
-          )
-          CustomizationAction(
-            icon = Icons.Rounded.VisibilityOff,
-            label = "Hidden",
-            testTag = "customize_hidden",
-            modifier = Modifier.weight(1f),
-            onClick = {
-              onSetCustomizationBarVisible(false)
-              onOpenHiddenVault()
-            },
-          )
-          CustomizationAction(
-            icon = Icons.Rounded.Settings,
-            label = "Settings",
-            testTag = "customize_settings",
-            modifier = Modifier.weight(1f),
-            onClick = {
-              onSetCustomizationBarVisible(false)
-              onOpenSettings()
-            },
-          )
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp, start = 4.dp, end = 4.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text = "Quick Customize • Hold button to swap",
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+              color = acrylic.secondaryText,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
+            )
+            Row(
+              modifier =
+                Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                  .clip(FluentPillShape)
+                  .clickable {
+                    barEditorInitialSlot = null
+                    showBarEditor = true
+                  }
+                  .padding(horizontal = 10.dp, vertical = 6.dp)
+                  .testTag("customize_bar_edit_button"),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Tune,
+                contentDescription = "Reorder or replace quick buttons",
+                tint = acrylic.accentColor,
+                modifier = Modifier.size(15.dp),
+              )
+              Spacer(modifier = Modifier.width(5.dp))
+              Text(
+                text = "Reorder / Replace",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                color = acrylic.accentColor,
+              )
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+          ) {
+            prefs.customizationBarActions.take(HomeCustomizationAction.SLOT_COUNT).forEachIndexed { index, action ->
+              CustomizationAction(
+                icon = action.fluentIcon(),
+                label = action.label,
+                testTag = "customize_${action.name.lowercase()}",
+                modifier = Modifier.weight(1f),
+                onClick = { executeCustomizationAction(action) },
+                onLongClick = {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  barEditorInitialSlot = index
+                  showBarEditor = true
+                },
+              )
+            }
+          }
         }
       }
+    }
+
+    if (showBarEditor) {
+      CustomizationBarEditorDialog(
+        actions = prefs.customizationBarActions,
+        initialPickingSlot = barEditorInitialSlot,
+        onMoveSlot = onMoveCustomizationSlot,
+        onReplaceSlot = onReplaceCustomizationSlot,
+        onResetDefault = onResetCustomizationSlots,
+        onDismiss = {
+          showBarEditor = false
+          barEditorInitialSlot = null
+        },
+      )
     }
 
     // In-place Smart Folder Overlay (expands from tapped folder icon with spring scaling)
@@ -1208,6 +1266,7 @@ fun HomeWorkspacePage(
       currentCity = prefs.weatherCityName,
       onSearchCity = onSearchWeatherCity,
       onSelectCity = onSelectWeatherCity,
+      onApplyCityName = onApplyWeatherCityName,
       onDismiss = { showWeatherCityPicker = false },
     )
   }
@@ -1381,6 +1440,7 @@ private fun HomeAppWidgetCard(
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CustomizationAction(
   icon: ImageVector,
@@ -1388,6 +1448,7 @@ private fun CustomizationAction(
   testTag: String,
   modifier: Modifier = Modifier,
   onClick: () -> Unit,
+  onLongClick: () -> Unit,
 ) {
   val acrylic = FluentTheme.acrylic
   Column(
@@ -1395,7 +1456,10 @@ private fun CustomizationAction(
       modifier
         .sizeIn(minWidth = 52.dp, minHeight = 48.dp)
         .clip(RoundedCornerShape(14.dp))
-        .clickable(onClick = onClick)
+        .combinedClickable(
+          onClick = onClick,
+          onLongClick = onLongClick,
+        )
         .padding(horizontal = 2.dp, vertical = 6.dp)
         .testTag(testTag),
     horizontalAlignment = Alignment.CenterHorizontally,

@@ -75,10 +75,12 @@ import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.UploadFile
 import com.example.data.model.HomeClockStyle
 import com.example.ui.components.AppIconView
+import com.example.ui.components.CustomizationBarEditorDialog
 import com.example.ui.components.DefaultWallpaperCanvas
 import com.example.ui.components.FluentGlassSurface
 import com.example.ui.components.FluentPillShape
 import com.example.ui.components.IconShapeOption
+import com.example.ui.components.fluentIcon
 import com.example.ui.theme.FluentAccentColor
 import com.example.ui.theme.FluentAzure
 import com.example.ui.theme.FluentTheme
@@ -111,6 +113,8 @@ fun LauncherSettingsScreen(
 
   var editingDockSlotIndex by remember { mutableIntStateOf(-1) }
   var showDockAppPicker by remember { mutableStateOf(false) }
+  var showCustomizationBarEditor by remember { mutableStateOf(false) }
+  var editingCustomizationSlot by remember { mutableStateOf<Int?>(null) }
 
   Box(modifier = modifier.fillMaxSize().statusBarsPadding()) {
     FluentGlassSurface(
@@ -830,6 +834,120 @@ fun LauncherSettingsScreen(
                     }
                   }
                 }
+
+                item(key = "customization_bar_slots") {
+                  FluentGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    alphaOverride = if (acrylic.isLight) 0.78f else 0.45f,
+                  ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                      ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                          Text(
+                            text = "Quick Customization Bar (5 Buttons)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = acrylic.primaryText,
+                            fontWeight = FontWeight.SemiBold,
+                          )
+                          Text(
+                            text = "Reorder or replace Home long-press buttons",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = acrylic.secondaryText,
+                          )
+                        }
+                        TextButton(
+                          onClick = { viewModel.resetCustomizationBarActions() },
+                          modifier = Modifier.testTag("settings_reset_customization_bar"),
+                        ) {
+                          Text("Reset", color = acrylic.accentColor)
+                        }
+                      }
+
+                      prefs.customizationBarActions.forEachIndexed { index, action ->
+                        Row(
+                          modifier =
+                            Modifier.fillMaxWidth()
+                              .padding(horizontal = 12.dp, vertical = 2.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                          Box(
+                            modifier =
+                              Modifier.size(36.dp)
+                                .clip(CircleShape)
+                                .background(acrylic.accentColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                          ) {
+                            Icon(
+                              imageVector = action.fluentIcon(),
+                              contentDescription = action.label,
+                              tint = acrylic.accentColor,
+                              modifier = Modifier.size(18.dp),
+                            )
+                          }
+                          Spacer(modifier = Modifier.width(10.dp))
+                          Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                              text = "${index + 1}. ${action.label}",
+                              style = MaterialTheme.typography.bodyMedium,
+                              color = acrylic.primaryText,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                              text = action.description,
+                              style = MaterialTheme.typography.labelSmall,
+                              color = acrylic.secondaryText,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                            )
+                          }
+                          if (index > 0) {
+                            IconButton(
+                              onClick = { viewModel.moveCustomizationBarSlot(index, index - 1) },
+                            ) {
+                              Icon(
+                                Icons.Rounded.ArrowUpward,
+                                contentDescription = "Move up",
+                                tint = acrylic.secondaryText,
+                                modifier = Modifier.size(18.dp),
+                              )
+                            }
+                          }
+                          if (index < prefs.customizationBarActions.lastIndex) {
+                            IconButton(
+                              onClick = { viewModel.moveCustomizationBarSlot(index, index + 1) },
+                            ) {
+                              Icon(
+                                Icons.Rounded.ArrowDownward,
+                                contentDescription = "Move down",
+                                tint = acrylic.secondaryText,
+                                modifier = Modifier.size(18.dp),
+                              )
+                            }
+                          }
+                          IconButton(
+                            onClick = {
+                              editingCustomizationSlot = index
+                              showCustomizationBarEditor = true
+                            },
+                            modifier = Modifier.testTag("settings_replace_custom_slot_$index"),
+                          ) {
+                            Icon(
+                              Icons.Rounded.SwapHoriz,
+                              contentDescription = "Replace button",
+                              tint = acrylic.accentColor,
+                              modifier = Modifier.size(20.dp),
+                            )
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
               }
 
             SettingsSection.DOCK -> {
@@ -1067,6 +1185,20 @@ fun LauncherSettingsScreen(
       onDismiss = {
         showDockAppPicker = false
         editingDockSlotIndex = -1
+      },
+    )
+  }
+
+  if (showCustomizationBarEditor) {
+    CustomizationBarEditorDialog(
+      actions = prefs.customizationBarActions,
+      initialPickingSlot = editingCustomizationSlot,
+      onMoveSlot = viewModel::moveCustomizationBarSlot,
+      onReplaceSlot = viewModel::replaceCustomizationBarSlot,
+      onResetDefault = viewModel::resetCustomizationBarActions,
+      onDismiss = {
+        showCustomizationBarEditor = false
+        editingCustomizationSlot = null
       },
     )
   }

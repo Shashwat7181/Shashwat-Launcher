@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.PushPin
@@ -109,6 +110,7 @@ fun WeatherWidgetCard(
         Row(
           modifier =
             Modifier.weight(1f, fill = false)
+              .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
               .clip(FluentPillShape)
               .background(acrylic.primaryText.copy(alpha = 0.08f))
               .clickable(onClick = onOpenCityPicker)
@@ -118,7 +120,7 @@ fun WeatherWidgetCard(
         ) {
           Icon(
             imageVector = Icons.Rounded.LocationOn,
-            contentDescription = "Select city",
+            contentDescription = "Edit city",
             tint = acrylic.accentColor,
             modifier = Modifier.size(16.dp),
           )
@@ -129,6 +131,14 @@ fun WeatherWidgetCard(
             color = acrylic.primaryText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Icon(
+            imageVector = Icons.Rounded.Edit,
+            contentDescription = null,
+            tint = acrylic.secondaryText.copy(alpha = 0.78f),
+            modifier = Modifier.size(13.dp),
           )
         }
 
@@ -560,13 +570,27 @@ fun WeatherCityPickerDialog(
   currentCity: String,
   onSearchCity: (String) -> Unit,
   onSelectCity: (WeatherCityResult) -> Unit,
+  onApplyCityName: (String) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   var query by remember { mutableStateOf("") }
+  val applyTypedCity = {
+    val trimmed = query.trim()
+    if (trimmed.length >= 2) {
+      val exactOrFirst =
+        weatherState.cityResults.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
+      if (exactOrFirst != null) {
+        onSelectCity(exactOrFirst)
+      } else {
+        onApplyCityName(trimmed)
+      }
+      onDismiss()
+    }
+  }
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Choose Weather City") },
+    title = { Text("Change Weather City") },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
@@ -577,8 +601,8 @@ fun WeatherCityPickerDialog(
               onSearchCity(it)
             }
           },
-          label = { Text("Search city") },
-          placeholder = { Text("e.g., Varanasi, Mumbai, London") },
+          label = { Text("Enter city name (Current: $currentCity)") },
+          placeholder = { Text("e.g., Amethi, Lucknow, Varanasi") },
           singleLine = true,
           trailingIcon = {
             if (weatherState.isSearchingCities) {
@@ -589,8 +613,8 @@ fun WeatherCityPickerDialog(
               }
             }
           },
-          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-          keyboardActions = KeyboardActions(onSearch = { onSearchCity(query) }),
+          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+          keyboardActions = KeyboardActions(onDone = { applyTypedCity() }),
           modifier = Modifier.fillMaxWidth().testTag("weather_city_search_input"),
         )
 
@@ -675,7 +699,16 @@ fun WeatherCityPickerDialog(
       }
     },
     confirmButton = {
-      TextButton(onClick = onDismiss) { Text("Close") }
+      TextButton(
+        onClick = { applyTypedCity() },
+        enabled = query.trim().length >= 2,
+        modifier = Modifier.testTag("weather_city_save_button"),
+      ) {
+        Text("Update Weather")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancel") }
     },
   )
 }

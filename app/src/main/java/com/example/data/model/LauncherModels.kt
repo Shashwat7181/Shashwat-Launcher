@@ -22,6 +22,31 @@ enum class HomeClockStyle(val displayName: String) {
   MINIMAL_ANALOG_DIGITAL("Analog + Digital"),
 }
 
+enum class HomeCustomizationAction(
+  val label: String,
+  val description: String,
+) {
+  WALLPAPER("Wallpaper", "Gallery & wallpaper appearance"),
+  THEMES("Themes", "Fluent glass mode & accent color"),
+  WIDGETS("Widgets", "Home widgets & live weather card"),
+  HIDDEN("Hidden", "PIN-locked Hidden Apps Vault"),
+  SETTINGS("Settings", "Full launcher preferences"),
+  BING_WALLPAPER("Daily Bing", "Apply today's Bing daily photo"),
+  APP_DRAWER("All Apps", "Open the full App Drawer"),
+  SEARCH("Search", "Search apps & contacts instantly"),
+  SLEEP_AOD("Sleep", "Enter pure-black OLED Always-On display"),
+  TORCH("Torch", "Toggle camera flashlight quickly"),
+  HOME_LAYOUT("Layout", "Grid size, clock style & icon shape"),
+  DOCK_SETTINGS("Dock", "Customize dock rows & quick toggles"),
+  GESTURES("Gestures", "Configure swipe & double-tap actions");
+
+  companion object {
+    const val SLOT_COUNT = 5
+    val DEFAULT_BAR_ACTIONS: List<HomeCustomizationAction> =
+      listOf(WALLPAPER, THEMES, WIDGETS, HIDDEN, SETTINGS)
+  }
+}
+
 @Immutable
 data class WallpaperState(
   val filePath: String? = null,
@@ -190,6 +215,7 @@ data class LauncherPreferences(
   val wallpaperDimOpacity: Float = 0.22f,
   val wallpaperBlurRadiusDp: Float = 0f,
   val wallpaperAttribution: String? = null,
+  val customizationBarActions: List<HomeCustomizationAction> = HomeCustomizationAction.DEFAULT_BAR_ACTIONS,
   val appUsageStats: Map<String, AppUsageStat> = emptyMap(),
 ) {
   val accentColor: FluentAccentColor

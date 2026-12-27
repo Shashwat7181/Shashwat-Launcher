@@ -269,25 +269,33 @@ fun AppIconView(
           ),
       contentAlignment = Alignment.Center,
     ) {
+      val uniformBoxShape = RoundedCornerShape(16.dp)
+      val containerShape =
+        when {
+          resolvedLegacy && (iconShape == IconShapeOption.CIRCLE || iconShape == IconShapeOption.TEARDROP) -> maskShape
+          resolvedLegacy -> uniformBoxShape
+          isMasked -> maskShape
+          else -> uniformBoxShape
+        }
+      val containerBackground =
+        when {
+          resolvedBitmap == null -> Color.Transparent
+          resolvedLegacy -> Color.White.copy(alpha = 0.12f)
+          isMasked -> resolvedEdgeColor
+          else -> Color.Transparent
+        }
+
       Box(
         modifier =
           Modifier.fillMaxSize()
-            .then(
-              if (isMasked) {
-                Modifier.clip(maskShape)
-                  .background(
-                    if (resolvedBitmap != null) resolvedEdgeColor else Color.Transparent
-                  )
-              } else {
-                Modifier
-              }
-            ),
+            .clip(containerShape)
+            .background(containerBackground),
         contentAlignment = Alignment.Center,
       ) {
         if (resolvedBitmap != null) {
           val innerPadding =
             when {
-              isMasked && resolvedLegacy -> 5.dp
+              resolvedLegacy -> 5.dp
               isMasked -> 1.dp
               else -> 0.dp
             }
@@ -297,7 +305,11 @@ fun AppIconView(
             modifier =
               Modifier.fillMaxSize()
                 .then(
-                  if (isMasked) Modifier.padding(innerPadding).clip(maskShape) else Modifier
+                  if (innerPadding > 0.dp) {
+                    Modifier.padding(innerPadding).clip(containerShape)
+                  } else {
+                    Modifier.clip(containerShape)
+                  }
                 ),
             contentScale = if (resolvedLegacy) ContentScale.Fit else ContentScale.Crop,
           )
@@ -305,7 +317,7 @@ fun AppIconView(
           Box(
             modifier =
               Modifier.fillMaxSize()
-                .clip(if (isMasked) maskShape else SquircleShape)
+                .clip(if (isMasked) maskShape else uniformBoxShape)
                 .background(fallbackTint),
             contentAlignment = Alignment.Center,
           ) {

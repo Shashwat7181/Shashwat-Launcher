@@ -105,6 +105,7 @@ fun GlanceFeedPage(
   onRefreshWeather: () -> Unit,
   onSearchWeatherCity: (String) -> Unit,
   onSelectWeatherCity: (WeatherCityResult) -> Unit,
+  onApplyWeatherCityName: (String) -> Unit,
   onToggleWeatherOnHome: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -632,6 +633,7 @@ fun GlanceFeedPage(
       currentCity = prefs.weatherCityName,
       onSearchCity = onSearchWeatherCity,
       onSelectCity = onSelectWeatherCity,
+      onApplyCityName = onApplyWeatherCityName,
       onDismiss = { showCityPicker = false },
     )
   }

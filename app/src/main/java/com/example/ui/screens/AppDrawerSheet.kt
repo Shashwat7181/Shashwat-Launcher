@@ -481,7 +481,8 @@ fun AppDrawerSheet(
           .testTag("app_drawer_sheet"),
       shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
       elevated = true,
-      alphaOverride = if (acrylic.isLight) 0.94f else 0.90f,
+      alphaOverride = 0.94f,
+      surfaceColorOverride = if (acrylic.isLight) Color(0xF0FFFFFF) else Color(0xF0161616),
     ) {
       Column(
         modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),

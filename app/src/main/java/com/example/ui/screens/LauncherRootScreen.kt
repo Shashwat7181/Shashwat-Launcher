@@ -375,6 +375,7 @@ fun LauncherRootScreen(
             onRefreshWeather = { viewModel.refreshWeather() },
             onSearchWeatherCity = viewModel::searchWeatherCities,
             onSelectWeatherCity = viewModel::selectWeatherCity,
+            onApplyWeatherCityName = viewModel::selectWeatherCityByName,
             onToggleWeatherOnHome = viewModel::toggleWeatherOnHome,
           )
 
@@ -423,6 +424,14 @@ fun LauncherRootScreen(
             },
             onOpenHiddenVault = viewModel::openVaultDialog,
             onOpenSettings = { viewModel.openSettings(SettingsSection.OVERVIEW) },
+            onFetchBingWallpaper = viewModel::fetchDailyBingWallpaper,
+            onEnterSleepMode = { viewModel.enterSleepMode(force = true) },
+            onOpenHomeLayoutSettings = { viewModel.openSettings(SettingsSection.HOME_LAYOUT) },
+            onOpenDockSettings = { viewModel.openSettings(SettingsSection.DOCK) },
+            onOpenGesturesSettings = { viewModel.openSettings(SettingsSection.GESTURES) },
+            onMoveCustomizationSlot = viewModel::moveCustomizationBarSlot,
+            onReplaceCustomizationSlot = viewModel::replaceCustomizationBarSlot,
+            onResetCustomizationSlots = viewModel::resetCustomizationBarActions,
             onToggleTorch = viewModel::toggleTorch,
             onToggleAutoRotate = viewModel::toggleAutoRotate,
             onBrightnessChange = viewModel::setBrightness,
@@ -430,6 +439,7 @@ fun LauncherRootScreen(
             onRefreshWeather = { viewModel.refreshWeather() },
             onSearchWeatherCity = viewModel::searchWeatherCities,
             onSelectWeatherCity = viewModel::selectWeatherCity,
+            onApplyWeatherCityName = viewModel::selectWeatherCityByName,
             onRemoveWeather = viewModel::removeWeatherFromHome,
           )
       }

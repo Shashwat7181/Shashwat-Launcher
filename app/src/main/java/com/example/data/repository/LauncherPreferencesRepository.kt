@@ -16,6 +16,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppUsageStat
 import com.example.data.model.HomeClockStyle
+import com.example.data.model.HomeCustomizationAction
 import com.example.data.model.HomeFolder
 import com.example.data.model.HomeWidgetRecord
 import com.example.data.model.LauncherPreferences
@@ -83,6 +84,7 @@ class LauncherPreferencesRepository(
     val WALLPAPER_DIM_OPACITY = floatPreferencesKey("wallpaper_dim_opacity")
     val WALLPAPER_BLUR_RADIUS_DP = floatPreferencesKey("wallpaper_blur_radius_dp")
     val WALLPAPER_ATTRIBUTION = stringPreferencesKey("wallpaper_attribution")
+    val CUSTOMIZATION_BAR_ACTIONS_JSON = stringPreferencesKey("customization_bar_actions_json")
     val APP_USAGE_STATS_JSON = stringPreferencesKey("app_usage_stats_json")
   }
 
@@ -150,6 +152,7 @@ class LauncherPreferencesRepository(
       wallpaperDimOpacity = (this[Keys.WALLPAPER_DIM_OPACITY] ?: 0.22f).coerceIn(0.0f, 0.80f),
       wallpaperBlurRadiusDp = (this[Keys.WALLPAPER_BLUR_RADIUS_DP] ?: 0f).coerceIn(0f, 20f),
       wallpaperAttribution = this[Keys.WALLPAPER_ATTRIBUTION]?.takeIf { it.isNotBlank() },
+      customizationBarActions = decodeCustomizationActions(this[Keys.CUSTOMIZATION_BAR_ACTIONS_JSON]),
       appUsageStats = decodeUsageStats(this[Keys.APP_USAGE_STATS_JSON]),
     )
   }
@@ -208,6 +211,13 @@ class LauncherPreferencesRepository(
   suspend fun setDockApps(packageNames: List<String>) {
     val sanitized = packageNames.distinct().take(MAX_DOCK_APPS)
     dataStore.edit { it[Keys.DOCK_APPS_JSON] = encodeStringList(sanitized) }
+  }
+
+  suspend fun setCustomizationBarActions(actions: List<HomeCustomizationAction>) {
+    val sanitized = normalizeCustomizationActions(actions)
+    dataStore.edit {
+      it[Keys.CUSTOMIZATION_BAR_ACTIONS_JSON] = encodeStringList(sanitized.map { item -> item.name })
+    }
   }
 
   suspend fun setPinnedHomeApps(apps: List<PinnedApp>) {
@@ -346,6 +356,10 @@ class LauncherPreferencesRepository(
         .put("swipeUpShortcuts", JSONObject(encodeStringMap(prefs.swipeUpShortcuts)))
         .put("hiddenApps", JSONArray(encodeStringList(prefs.hiddenApps.toList())))
         .put("stickyNotes", JSONArray(encodeStickyNotes(prefs.stickyNotes)))
+        .put(
+          "customizationBarActions",
+          JSONArray(encodeStringList(prefs.customizationBarActions.map { it.name })),
+        )
     return root.toString(2)
   }
 
@@ -438,6 +452,10 @@ class LauncherPreferencesRepository(
       }
       root.optJSONArray("stickyNotes")?.let { arr ->
         prefs[Keys.STICKY_NOTES_JSON] = encodeStickyNotes(decodeStickyNotes(arr.toString()))
+      }
+      root.optJSONArray("customizationBarActions")?.let { arr ->
+        val normalized = normalizeCustomizationActions(decodeCustomizationActions(arr.toString()))
+        prefs[Keys.CUSTOMIZATION_BAR_ACTIONS_JSON] = encodeStringList(normalized.map { it.name })
       }
     }
   }
@@ -605,6 +623,27 @@ class LauncherPreferencesRepository(
     } catch (_: Exception) {
       emptyList()
     }
+  }
+
+  private fun decodeCustomizationActions(raw: String?): List<HomeCustomizationAction> {
+    val parsed =
+      decodeStringList(raw).mapNotNull { name ->
+        HomeCustomizationAction.entries.firstOrNull { it.name == name }
+      }
+    return normalizeCustomizationActions(parsed)
+  }
+
+  private fun normalizeCustomizationActions(
+    actions: List<HomeCustomizationAction>,
+  ): List<HomeCustomizationAction> {
+    val distinct = actions.distinct().toMutableList()
+    for (fallback in HomeCustomizationAction.DEFAULT_BAR_ACTIONS + HomeCustomizationAction.entries) {
+      if (distinct.size >= HomeCustomizationAction.SLOT_COUNT) break
+      if (fallback !in distinct) {
+        distinct.add(fallback)
+      }
+    }
+    return distinct.take(HomeCustomizationAction.SLOT_COUNT)
   }
 
   private fun encodePinnedApps(apps: List<PinnedApp>): String {

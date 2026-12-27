@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.Dp
@@ -43,6 +44,7 @@ fun FluentGlassSurface(
   elevated: Boolean = false,
   accentGlow: Boolean = false,
   alphaOverride: Float? = null,
+  surfaceColorOverride: Color? = null,
   borderBrushOverride: Brush? = null,
   onClick: (() -> Unit)? = null,
   content: @Composable BoxScope.() -> Unit,
@@ -52,28 +54,37 @@ fun FluentGlassSurface(
   val surfaceColor =
     remember(
       rawSurfaceColor,
+      surfaceColorOverride,
       acrylic.micaLuminosityTint,
       acrylic.accentColor,
       acrylic.isLight,
       accentGlow,
       alphaOverride,
     ) {
-      val base =
+      if (surfaceColorOverride != null) {
         if (alphaOverride != null) {
-          rawSurfaceColor.copy(alpha = alphaOverride.coerceIn(0f, 1f))
+          surfaceColorOverride.copy(alpha = alphaOverride.coerceIn(0f, 1f))
         } else {
-          rawSurfaceColor
+          surfaceColorOverride
         }
-      val blendedWithLuminosity =
-        acrylic.micaLuminosityTint
-          .copy(alpha = acrylic.micaLuminosityTint.alpha * 0.28f)
-          .compositeOver(base)
-      if (accentGlow) {
-        acrylic.accentColor
-          .copy(alpha = if (acrylic.isLight) 0.05f else 0.07f)
-          .compositeOver(blendedWithLuminosity)
       } else {
-        blendedWithLuminosity
+        val base =
+          if (alphaOverride != null) {
+            rawSurfaceColor.copy(alpha = alphaOverride.coerceIn(0f, 1f))
+          } else {
+            rawSurfaceColor
+          }
+        val blendedWithLuminosity =
+          acrylic.micaLuminosityTint
+            .copy(alpha = acrylic.micaLuminosityTint.alpha * 0.28f)
+            .compositeOver(base)
+        if (accentGlow) {
+          acrylic.accentColor
+            .copy(alpha = if (acrylic.isLight) 0.05f else 0.07f)
+            .compositeOver(blendedWithLuminosity)
+        } else {
+          blendedWithLuminosity
+        }
       }
     }
 
